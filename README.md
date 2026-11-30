@@ -1,6 +1,10 @@
 <div align="center">
 
-<img src="public/brand/01-primary.svg" alt="BantayLunas — Safeguarding Medicines, Protecting Communities." width="340" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="public/brand/04-reversed.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="public/brand/01-primary.svg" />
+  <img src="public/brand/01-primary.svg" alt="BantayLunas — Safeguarding Medicines, Protecting Communities." width="340" />
+</picture>
 
 <br />
 <br />
