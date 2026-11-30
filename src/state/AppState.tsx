@@ -1,0 +1,471 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { OUTDATED_THRESHOLD_SECONDS, SENSOR_INTERVAL_SECONDS } from "../constants/monitoring";
+import { createSeedData } from "../data/seedData";
+import { syncAlerts } from "../logic/alerts";
+import { computeNextSimulatedTemperature, getScenarioStockQuantity } from "../logic/simulation";
+import { getTemperatureStatus } from "../logic/temperature";
+import type {
+  AppAction,
+  AppData,
+  InventoryItem,
+  NavigationIntent,
+  PageId,
+  ReturnContext,
+  TemperatureRecord,
+  Toast,
+  UndoSnapshot,
+} from "../types";
+import { addSecondsPh } from "../utils/formatters";
+import { loadPersistedDemoState, savePersistedDemoState } from "./storage";
+
+function createTemperatureRecord(
+  count: number,
+  timestamp: string,
+  temperature: number,
+): TemperatureRecord {
+  const rounded = Math.round(temperature * 10) / 10;
+  return {
+    id: `temp-${count + 1}-${Date.parse(timestamp)}`,
+    timestamp,
+    temperature: rounded,
+    status: getTemperatureStatus(rounded),
+    source: "Simulated sensor",
+  };
+}
+
+function captureSnapshot(data: AppData, label: string): UndoSnapshot {
+  return {
+    label,
+    deviceOnline: data.deviceOnline,
+    currentDemoTime: data.currentDemoTime,
+    disconnectedAt: data.disconnectedAt,
+    temperatures: data.temperatures.map((record) => ({ ...record })),
+    inventory: data.inventory.map((item) => ({ ...item })),
+    alerts: data.alerts.map((alert) => ({ ...alert })),
+    nextAlertSeq: data.nextAlertSeq,
+  };
+}
+
+function appReducer(data: AppData, action: AppAction): AppData {
+  switch (action.type) {
+    case "LOGIN":
+      return { ...data, isAuthenticated: true, page: "dashboard" };
+
+    case "LOGOUT":
+      return {
+        ...data,
+        isAuthenticated: false,
+        page: "dashboard",
+        simulation: { ...data.simulation, running: false },
+      };
+
+    case "NAVIGATE":
+      return { ...data, page: action.page };
+
+    case "SAVE_ITEM": {
+      const eventTime = addSecondsPh(data.currentDemoTime, 15);
+      const savedItem: InventoryItem = { ...action.item, updatedAt: eventTime };
+      const exists = data.inventory.some((item) => item.id === savedItem.id);
+      const inventory = exists
+        ? data.inventory.map((item) => (item.id === savedItem.id ? savedItem : item))
+        : [...data.inventory, savedItem];
+
+      return syncAlerts({ ...data, currentDemoTime: eventTime, inventory }, eventTime);
+    }
+
+    case "UPDATE_QUANTITY": {
+      const eventTime = addSecondsPh(data.currentDemoTime, 15);
+      const inventory = data.inventory.map((item) =>
+        item.id === action.id ? { ...item, quantity: action.quantity, updatedAt: eventTime } : item,
+      );
+
+      return syncAlerts({ ...data, currentDemoTime: eventTime, inventory }, eventTime);
+    }
+
+    case "APPLY_TEMPERATURE": {
+      if (!data.deviceOnline) return data;
+
+      const eventTime = addSecondsPh(data.currentDemoTime, SENSOR_INTERVAL_SECONDS);
+      const record = createTemperatureRecord(
+        data.temperatures.length,
+        eventTime,
+        action.temperature,
+      );
+
+      return syncAlerts(
+        {
+          ...data,
+          currentDemoTime: eventTime,
+          simulation: action.mode ? { ...data.simulation, mode: action.mode } : data.simulation,
+          temperatures: [...data.temperatures, record],
+        },
+        eventTime,
+      );
+    }
+
+    case "SIMULATION_TICK": {
+      const nextTime = addSecondsPh(data.currentDemoTime, SENSOR_INTERVAL_SECONDS);
+
+      // While disconnected, advance the simulated clock without inventing readings.
+      if (!data.deviceOnline) {
+        return syncAlerts({ ...data, currentDemoTime: nextTime }, nextTime);
+      }
+
+      const previousTemperature =
+        data.temperatures[data.temperatures.length - 1]?.temperature ?? 5.2;
+      const nextTemperature = computeNextSimulatedTemperature(
+        previousTemperature,
+        data.simulation.mode,
+        data.temperatures.length + 1,
+      );
+      const record = createTemperatureRecord(data.temperatures.length, nextTime, nextTemperature);
+
+      return syncAlerts(
+        {
+          ...data,
+          currentDemoTime: nextTime,
+          temperatures: [...data.temperatures, record],
+        },
+        nextTime,
+      );
+    }
+
+    case "ADVANCE_TIME": {
+      const nextTime = addSecondsPh(data.currentDemoTime, Math.max(1, action.seconds));
+      return syncAlerts({ ...data, currentDemoTime: nextTime }, nextTime);
+    }
+
+    case "SET_SIMULATION_RUNNING":
+      return {
+        ...data,
+        simulation: { ...data.simulation, running: action.running },
+      };
+
+    case "SET_SIMULATION_SPEED":
+      return {
+        ...data,
+        simulation: { ...data.simulation, intervalMs: action.intervalMs },
+      };
+
+    case "SET_CONNECTION": {
+      if (action.online) {
+        if (data.deviceOnline) return data;
+
+        const reconnectTime = addSecondsPh(data.currentDemoTime, SENSOR_INTERVAL_SECONDS);
+        const record = createTemperatureRecord(data.temperatures.length, reconnectTime, 5.2);
+
+        return syncAlerts(
+          {
+            ...data,
+            deviceOnline: true,
+            disconnectedAt: null,
+            currentDemoTime: reconnectTime,
+            simulation: { ...data.simulation, mode: "normal" },
+            temperatures: [...data.temperatures, record],
+          },
+          reconnectTime,
+        );
+      }
+
+      if (!data.deviceOnline) return data;
+
+      const disconnectedAt = data.currentDemoTime;
+      const shouldJumpPastThreshold = action.jumpToOutdated !== false;
+      const eventTime = shouldJumpPastThreshold
+        ? addSecondsPh(disconnectedAt, OUTDATED_THRESHOLD_SECONDS + 60)
+        : disconnectedAt;
+
+      return syncAlerts(
+        {
+          ...data,
+          deviceOnline: false,
+          disconnectedAt,
+          currentDemoTime: eventTime,
+        },
+        eventTime,
+      );
+    }
+
+    case "ACKNOWLEDGE_ALERT": {
+      const alerts = data.alerts.map((alert) =>
+        alert.id === action.id && !alert.acknowledgedAt
+          ? { ...alert, acknowledgedAt: data.currentDemoTime }
+          : alert,
+      );
+      return { ...data, alerts };
+    }
+
+    case "INVENTORY_SCENARIO": {
+      const target = data.inventory.find((item) => item.id === action.itemId);
+      if (!target) return data;
+
+      const nextQuantity = getScenarioStockQuantity(target.minimumStock, action.scenario);
+      if (nextQuantity === null) return data;
+
+      const eventTime = addSecondsPh(data.currentDemoTime, 15);
+      const inventory = data.inventory.map((item) =>
+        item.id === target.id ? { ...item, quantity: nextQuantity, updatedAt: eventTime } : item,
+      );
+
+      return syncAlerts({ ...data, currentDemoTime: eventTime, inventory }, eventTime);
+    }
+
+    case "UPDATE_INVENTORY_FILTERS":
+      return {
+        ...data,
+        filters: {
+          ...data.filters,
+          inventory: { ...data.filters.inventory, ...action.patch },
+        },
+      };
+
+    case "ADD_RECENT_SEARCH": {
+      const trimmed = action.term.trim();
+      if (trimmed.length < 2) return data;
+      const existing = data.filters.inventory.recentSearches.filter(
+        (entry) => entry.toLowerCase() !== trimmed.toLowerCase(),
+      );
+      return {
+        ...data,
+        filters: {
+          ...data.filters,
+          inventory: {
+            ...data.filters.inventory,
+            recentSearches: [trimmed, ...existing].slice(0, 4),
+          },
+        },
+      };
+    }
+
+    case "CLEAR_RECENT_SEARCHES":
+      return {
+        ...data,
+        filters: {
+          ...data.filters,
+          inventory: { ...data.filters.inventory, recentSearches: [] },
+        },
+      };
+
+    case "UPDATE_TEMPERATURE_FILTERS":
+      return {
+        ...data,
+        filters: {
+          ...data.filters,
+          temperature: { ...data.filters.temperature, ...action.patch },
+        },
+      };
+
+    case "UPDATE_ALERT_FILTERS":
+      return {
+        ...data,
+        filters: {
+          ...data.filters,
+          alerts: { ...data.filters.alerts, ...action.patch },
+        },
+      };
+
+    case "TOGGLE_SIDEBAR":
+      return {
+        ...data,
+        preferences: {
+          ...data.preferences,
+          sidebarCollapsed: !data.preferences.sidebarCollapsed,
+        },
+      };
+
+    case "RESTORE_UNDO":
+      return {
+        ...data,
+        deviceOnline: action.snapshot.deviceOnline,
+        currentDemoTime: action.snapshot.currentDemoTime,
+        disconnectedAt: action.snapshot.disconnectedAt,
+        temperatures: action.snapshot.temperatures,
+        inventory: action.snapshot.inventory,
+        alerts: action.snapshot.alerts,
+        nextAlertSeq: action.snapshot.nextAlertSeq,
+      };
+
+    case "RESET": {
+      const fresh = createSeedData(data.isAuthenticated);
+      return {
+        ...fresh,
+        preferences: data.preferences,
+      };
+    }
+  }
+}
+
+interface AppContextValue {
+  data: AppData;
+  dispatch: React.Dispatch<AppAction>;
+  dispatchWithUndo: (action: AppAction, undoLabel: string, toastMessage: string) => void;
+  undoLastAction: () => void;
+  canUndo: boolean;
+  toast: Toast | null;
+  notify: (message: string, tone?: Toast["tone"], options?: { canUndo?: boolean }) => void;
+  returnContext: ReturnContext | null;
+  clearReturnContext: () => void;
+  navigateTo: (page: PageId, intent?: Omit<NavigationIntent, "nonce">) => void;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export function AppStateProvider({ children }: { children: ReactNode }) {
+  const [data, dispatch] = useReducer(appReducer, undefined, loadPersistedDemoState);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
+  const [returnContext, setReturnContext] = useState<ReturnContext | null>(null);
+  const toastCounterRef = useRef(1);
+  const dataRef = useRef(data);
+
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
+
+  // Debounce localStorage writes slightly to avoid redundant serialization on rapid actions.
+  useEffect(() => {
+    const saveTimer = window.setTimeout(() => {
+      savePersistedDemoState(data);
+    }, 180);
+    return () => window.clearTimeout(saveTimer);
+  }, [data]);
+
+  useEffect(() => {
+    if (!data.isAuthenticated || !data.simulation.running) return;
+
+    const timerId = window.setInterval(() => {
+      dispatch({ type: "SIMULATION_TICK" });
+    }, data.simulation.intervalMs);
+
+    return () => window.clearInterval(timerId);
+  }, [data.isAuthenticated, data.simulation.running, data.simulation.intervalMs]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const duration = toast.canUndo ? 5500 : 3600;
+    const timeoutId = window.setTimeout(() => setToast(null), duration);
+    return () => window.clearTimeout(timeoutId);
+  }, [toast]);
+
+  const notify = useCallback(
+    (message: string, tone: Toast["tone"] = "success", options?: { canUndo?: boolean }) => {
+      setToast({ id: toastCounterRef.current++, message, tone, canUndo: options?.canUndo });
+    },
+    [],
+  );
+
+  const safeDispatch: React.Dispatch<AppAction> = useCallback((action) => {
+    if (action.type === "RESET" || action.type === "LOGOUT") {
+      setUndoSnapshot(null);
+      setReturnContext(null);
+    }
+    dispatch(action);
+  }, []);
+
+  const dispatchWithUndo = useCallback(
+    (action: AppAction, undoLabel: string, toastMessage: string) => {
+      setUndoSnapshot(captureSnapshot(dataRef.current, undoLabel));
+      dispatch(action);
+      notify(toastMessage, "success", { canUndo: true });
+    },
+    [notify],
+  );
+
+  const undoLastAction = useCallback(() => {
+    if (!undoSnapshot) return;
+    dispatch({ type: "RESTORE_UNDO", snapshot: undoSnapshot });
+    const undoneLabel = undoSnapshot.label;
+    setUndoSnapshot(null);
+    notify(`Undid: ${undoneLabel}.`, "info");
+  }, [undoSnapshot, notify]);
+
+  const navigateTo = useCallback((page: PageId, intent?: Omit<NavigationIntent, "nonce">) => {
+    if (intent) {
+      if (page === "inventory") {
+        dispatch({
+          type: "UPDATE_INVENTORY_FILTERS",
+          patch: {
+            ...(intent.stockStatus !== undefined ? { status: intent.stockStatus } : {}),
+            ...(intent.inventorySearch !== undefined ? { search: intent.inventorySearch } : {}),
+            ...(intent.inventoryCategory !== undefined
+              ? { category: intent.inventoryCategory }
+              : {}),
+          },
+        });
+      } else if (page === "temperature" && intent.tempRange) {
+        dispatch({
+          type: "UPDATE_TEMPERATURE_FILTERS",
+          patch: { preset: intent.tempRange, status: "all" },
+        });
+      } else if (page === "alerts") {
+        dispatch({
+          type: "UPDATE_ALERT_FILTERS",
+          patch: {
+            ...(intent.alertStatus !== undefined ? { status: intent.alertStatus } : {}),
+            ...(intent.alertType !== undefined ? { type: intent.alertType } : {}),
+          },
+        });
+      }
+
+      if (intent.fromPage && intent.returnLabel) {
+        setReturnContext({ fromPage: intent.fromPage, label: intent.returnLabel });
+      } else {
+        setReturnContext(null);
+      }
+    } else {
+      setReturnContext(null);
+    }
+
+    dispatch({ type: "NAVIGATE", page });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, []);
+
+  const clearReturnContext = useCallback(() => setReturnContext(null), []);
+
+  const value = useMemo(
+    () => ({
+      data,
+      dispatch: safeDispatch,
+      dispatchWithUndo,
+      undoLastAction,
+      canUndo: undoSnapshot !== null,
+      toast,
+      notify,
+      returnContext,
+      clearReturnContext,
+      navigateTo,
+    }),
+    [
+      data,
+      safeDispatch,
+      dispatchWithUndo,
+      undoLastAction,
+      undoSnapshot,
+      toast,
+      notify,
+      returnContext,
+      clearReturnContext,
+      navigateTo,
+    ],
+  );
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useAppState(): AppContextValue {
+  const context = useContext(AppContext);
+  if (!context) {
+    throw new Error("useAppState must be used within AppStateProvider");
+  }
+  return context;
+}

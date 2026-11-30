@@ -1,0 +1,15 @@
+{
+  "title": "BantayLunas V1.4 — Medicine & Vaccine Storage Monitoring Prototype",
+  "description": "Responsive, dynamic, and usability-optimized academic prototype demonstrating storage temperature monitoring, medical inventory tracking, and condition-based alerts using simulated data.",
+  "language": "en",
+  "icons": {
+    "icon": "/brand/favicon.ico"
+  },
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": true,
+    "ignoreReducedMotion": false
+  }
+}

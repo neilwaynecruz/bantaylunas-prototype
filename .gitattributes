@@ -1,0 +1,9 @@
+# Standard line-ending normalization
+* text=auto eol=lf
+
+# Binary assets stored directly in Git (all brand assets are lightweight < 150 KB)
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.pdf binary
