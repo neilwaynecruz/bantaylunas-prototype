@@ -1,6 +1,6 @@
 import {
   DEFAULT_SIMULATION_INTERVAL_MS,
-  DEMO_ANCHOR_END,
+  getLiveAnchorEndMs,
   OUTDATED_THRESHOLD_SECONDS,
   STORAGE_UNIT_NAME,
 } from "../constants/monitoring";
@@ -9,15 +9,15 @@ import { pluralizeUnit } from "../logic/inventory";
 import { getElapsedSeconds } from "../logic/temperature";
 import type { AlertRecord, AppData, InventoryItem, TemperatureRecord } from "../types";
 import { toPhIso } from "../utils/formatters";
-import { SEED_INVENTORY } from "./inventorySeed";
-import { getSeedTemperatures } from "./temperatureSeed";
+import { createSeedInventory } from "./inventorySeed";
+import { createSeedTemperatures } from "./temperatureSeed";
 
 interface HistoricalStockEvent {
   code: string;
   type: "stock-low" | "stock-out";
   recordedQty: number;
-  startedAt: string;
-  resolvedAt: string;
+  startedMinutesAgo: number;
+  resolvedMinutesAgo: number;
 }
 
 const RESOLVED_STOCK_HISTORY: HistoricalStockEvent[] = [
@@ -25,54 +25,51 @@ const RESOLVED_STOCK_HISTORY: HistoricalStockEvent[] = [
     code: "MED-001",
     type: "stock-low",
     recordedQty: 85,
-    startedAt: "2025-01-09T10:15:00+08:00",
-    resolvedAt: "2025-01-09T16:40:00+08:00",
+    startedMinutesAgo: 8625,
+    resolvedMinutesAgo: 8240,
   },
   {
     code: "SUP-003",
     type: "stock-low",
     recordedQty: 60,
-    startedAt: "2025-01-10T11:20:00+08:00",
-    resolvedAt: "2025-01-10T15:05:00+08:00",
+    startedMinutesAgo: 7120,
+    resolvedMinutesAgo: 6895,
   },
   {
     code: "VAC-001",
     type: "stock-low",
     recordedQty: 7,
-    startedAt: "2025-01-11T09:10:00+08:00",
-    resolvedAt: "2025-01-11T14:30:00+08:00",
+    startedMinutesAgo: 5810,
+    resolvedMinutesAgo: 5490,
   },
   {
     code: "MED-020",
     type: "stock-out",
     recordedQty: 0,
-    startedAt: "2025-01-12T13:05:00+08:00",
-    resolvedAt: "2025-01-13T09:15:00+08:00",
+    startedMinutesAgo: 4135,
+    resolvedMinutesAgo: 2925,
   },
   {
     code: "SUP-001",
     type: "stock-low",
     recordedQty: 22,
-    startedAt: "2025-01-13T16:10:00+08:00",
-    resolvedAt: "2025-01-14T10:20:00+08:00",
+    startedMinutesAgo: 2510,
+    resolvedMinutesAgo: 1420,
   },
   {
     code: "VAC-008",
     type: "stock-low",
     recordedQty: 8,
-    startedAt: "2025-01-14T11:45:00+08:00",
-    resolvedAt: "2025-01-14T17:10:00+08:00",
+    startedMinutesAgo: 1335,
+    resolvedMinutesAgo: 1010,
   },
 ];
-
-let cachedInitialAlerts: { alerts: AlertRecord[]; nextAlertSeq: number } | null = null;
 
 function buildInitialAlerts(
   temperatures: TemperatureRecord[],
   inventory: InventoryItem[],
+  anchorEndMs: number,
 ): { alerts: AlertRecord[]; nextAlertSeq: number } {
-  if (cachedInitialAlerts) return cachedInitialAlerts;
-
   const alerts: AlertRecord[] = [];
   let seq = 1;
   const nextId = () => `ALT-${String(seq++).padStart(3, "0")}`;
@@ -149,11 +146,13 @@ function buildInitialAlerts(
     const item = inventory.find((entry) => entry.code === event.code);
     if (!item) continue;
 
+    const startedAt = toPhIso(anchorEndMs - event.startedMinutesAgo * 60_000);
+    const resolvedAt = toPhIso(anchorEndMs - event.resolvedMinutesAgo * 60_000);
     const unitLabel = pluralizeUnit(event.recordedQty, item.unit);
     const isOut = event.type === "stock-out";
     alerts.push({
       id: nextId(),
-      key: `${event.type}:${item.id}:hist-${event.startedAt}`,
+      key: `${event.type}:${item.id}:hist-${event.startedMinutesAgo}`,
       type: event.type,
       title: isOut ? "Out-of-stock warning" : "Low-stock warning",
       message: isOut
@@ -164,9 +163,9 @@ function buildInitialAlerts(
       relatedItemId: item.id,
       recordedValue: `${event.recordedQty} ${unitLabel}`,
       guidance: "Review the affected supply quantity.",
-      startedAt: event.startedAt,
-      resolvedAt: event.resolvedAt,
-      acknowledgedAt: event.resolvedAt,
+      startedAt,
+      resolvedAt,
+      acknowledgedAt: resolvedAt,
     });
   }
 
@@ -182,8 +181,7 @@ function buildInitialAlerts(
     });
   }
 
-  cachedInitialAlerts = { alerts, nextAlertSeq: seq };
-  return cachedInitialAlerts;
+  return { alerts, nextAlertSeq: seq };
 }
 
 export function createDefaultFilters(): AppData["filters"] {
@@ -210,15 +208,16 @@ export function createDefaultFilters(): AppData["filters"] {
 }
 
 export function createSeedData(isAuthenticated = false): AppData {
-  const temperatures = getSeedTemperatures().map((record) => ({ ...record }));
-  const inventory = SEED_INVENTORY.map((item) => ({ ...item }));
-  const { alerts, nextAlertSeq } = buildInitialAlerts(temperatures, inventory);
+  const anchorEndMs = getLiveAnchorEndMs();
+  const temperatures = createSeedTemperatures(anchorEndMs);
+  const inventory = createSeedInventory(anchorEndMs);
+  const { alerts, nextAlertSeq } = buildInitialAlerts(temperatures, inventory, anchorEndMs);
 
   return {
     isAuthenticated,
     page: "dashboard",
     deviceOnline: true,
-    currentDemoTime: DEMO_ANCHOR_END,
+    currentDemoTime: toPhIso(anchorEndMs),
     disconnectedAt: null,
     simulation: {
       running: false,
@@ -227,7 +226,7 @@ export function createSeedData(isAuthenticated = false): AppData {
     },
     temperatures,
     inventory,
-    alerts: alerts.map((alert) => ({ ...alert })),
+    alerts,
     nextAlertSeq,
     filters: createDefaultFilters(),
     preferences: {

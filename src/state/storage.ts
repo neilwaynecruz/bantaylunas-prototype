@@ -2,7 +2,11 @@
 // Stores fictional demonstration state in localStorage using compact temperature tuples
 // to stay well within browser storage limits; no real credentials or patient data are stored.
 
-import { DEFAULT_SIMULATION_INTERVAL_MS, DEMO_STORAGE_KEY } from "../constants/monitoring";
+import {
+  DEFAULT_SIMULATION_INTERVAL_MS,
+  DEMO_STORAGE_KEY,
+  STALE_DEMO_SESSION_MS,
+} from "../constants/monitoring";
 import { createDefaultFilters, createSeedData } from "../data/seedData";
 import { getTemperatureStatus } from "../logic/temperature";
 import type { AppData, TemperatureRecord } from "../types";
@@ -27,6 +31,22 @@ export function loadPersistedDemoState(): AppData {
       parsed.temperatures.length > 0;
 
     if (!isValidShape) return createSeedData();
+
+    // Refresh cached demonstration timelines that have aged past 12 hours so dates stay current.
+    const parsedTimeMs = parsed.currentDemoTime ? Date.parse(parsed.currentDemoTime) : Number.NaN;
+    if (
+      !Number.isFinite(parsedTimeMs) ||
+      Math.abs(Date.now() - parsedTimeMs) > STALE_DEMO_SESSION_MS
+    ) {
+      const fresh = createSeedData(Boolean(parsed.isAuthenticated));
+      return {
+        ...fresh,
+        page: parsed.page ?? "dashboard",
+        preferences: {
+          sidebarCollapsed: Boolean(parsed.preferences?.sidebarCollapsed),
+        },
+      };
+    }
 
     const temperatures: TemperatureRecord[] = (parsed.temperatures ?? []).map((tuple, index) => ({
       id: `temp-${index + 1}`,

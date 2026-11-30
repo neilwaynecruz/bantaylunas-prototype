@@ -53,6 +53,11 @@ export const DEMO_ACCOUNT = {
   initials: "DS",
 } as const;
 
-export const DEMO_ANCHOR_END = "2025-01-15T10:00:00+08:00";
+// Anchor simulated data dynamically to the current real-world minute so dates stay fresh.
+export function getLiveAnchorEndMs(): number {
+  return Math.floor(Date.now() / 60_000) * 60_000;
+}
+
+export const STALE_DEMO_SESSION_MS = 12 * 60 * 60_000;
 export const SCENARIO_TARGET_CODE = "MED-020";
-export const DEMO_STORAGE_KEY = "bantaylunas-demo-v3";
+export const DEMO_STORAGE_KEY = "bantaylunas-demo-v4";

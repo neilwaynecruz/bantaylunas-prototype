@@ -5,7 +5,9 @@ import { DEMO_ACCOUNT } from "../constants/monitoring";
 import { useAppState } from "../state/AppState";
 
 export function LoginPage() {
-  const { dispatch, notify } = useAppState();
+  const { data, dispatch, notify } = useAppState();
+  const latestReading = data.temperatures[data.temperatures.length - 1];
+  const previewTemp = latestReading ? `${latestReading.temperature.toFixed(1)}°C` : "5.2°C";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -85,7 +87,7 @@ export function LoginPage() {
               aria-label="Illustrative cold-chain temperature preview"
             >
               <div className="login-signal-strip__metric">
-                <span className="login-signal-strip__value">4.8°C</span>
+                <span className="login-signal-strip__value">{previewTemp}</span>
                 <span className="login-signal-strip__meta">
                   <i aria-hidden="true" />
                   Storage Unit 01 · 2°C–8°C

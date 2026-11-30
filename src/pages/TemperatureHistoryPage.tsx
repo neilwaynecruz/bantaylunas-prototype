@@ -23,7 +23,7 @@ import {
 } from "../logic/temperature";
 import { useAppState } from "../state/AppState";
 import type { DateRangePreset, TemperatureRecord, TemperatureStatus } from "../types";
-import { formatDateTime, getPhDateKey } from "../utils/formatters";
+import { formatDateTime, getPhDateKey, toPhIso } from "../utils/formatters";
 
 const RANGE_PRESETS: Array<{ key: DateRangePreset; label: string }> = [
   { key: "today", label: "Today" },
@@ -109,12 +109,20 @@ export function TemperatureHistoryPage() {
     });
   };
 
+  const earliestTimestamp = data.temperatures[0]?.timestamp ?? data.currentDemoTime;
+  const minDate = getPhDateKey(earliestTimestamp);
+  const maxDate = getPhDateKey(data.currentDemoTime);
+
   const handleSelectPreset = (nextPreset: DateRangePreset) => {
     if (nextPreset === "custom" && !startDate && !endDate) {
+      const threeDaysBeforeMs = Math.max(
+        Date.parse(earliestTimestamp),
+        Date.parse(data.currentDemoTime) - 3 * 24 * 3_600_000,
+      );
       updateFilters({
         preset: nextPreset,
-        startDate: "2025-01-12",
-        endDate: getPhDateKey(data.currentDemoTime),
+        startDate: getPhDateKey(toPhIso(threeDaysBeforeMs)),
+        endDate: maxDate,
       });
       return;
     }
@@ -258,8 +266,8 @@ export function TemperatureHistoryPage() {
                   id="start-date"
                   type="date"
                   value={startDate}
-                  min="2025-01-08"
-                  max="2025-01-16"
+                  min={minDate}
+                  max={maxDate}
                   aria-invalid={hasInvalidDateRange || undefined}
                   aria-describedby={hasInvalidDateRange ? "date-range-error" : undefined}
                   onChange={(event) => updateFilters({ startDate: event.target.value })}
@@ -274,8 +282,8 @@ export function TemperatureHistoryPage() {
                   id="end-date"
                   type="date"
                   value={endDate}
-                  min="2025-01-08"
-                  max="2025-01-16"
+                  min={minDate}
+                  max={maxDate}
                   aria-invalid={hasInvalidDateRange || undefined}
                   aria-describedby={hasInvalidDateRange ? "date-range-error" : undefined}
                   onChange={(event) => updateFilters({ endDate: event.target.value })}
