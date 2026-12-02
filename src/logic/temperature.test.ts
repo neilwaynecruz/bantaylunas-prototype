@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import type { TemperatureRecord } from "../types";
+import {
+  buildChartSeries,
+  computeTemperatureStats,
+  detectConnectivityGaps,
+  getElapsedSeconds,
+  getLatestManualReading,
+  getLatestSensorReading,
+  getTemperatureStatus,
+  isReadingOutdated,
+} from "./temperature";
+
+function makeReading(
+  id: string,
+  timestamp: string,
+  temperature: number,
+  source: TemperatureRecord["source"] = "Simulated sensor",
+): TemperatureRecord {
+  return {
+    id,
+    timestamp,
+    temperature,
+    status: getTemperatureStatus(temperature),
+    source,
+  };
+}
+
+describe("temperature monitoring logic", () => {
+  it("classifies temperatures against the 2°C–8°C demonstration limits", () => {
+    expect(getTemperatureStatus(1.9)).toBe("below");
+    expect(getTemperatureStatus(2.0)).toBe("within");
+    expect(getTemperatureStatus(5.2)).toBe("within");
+    expect(getTemperatureStatus(8.0)).toBe("within");
+    expect(getTemperatureStatus(8.1)).toBe("above");
+  });
+
+  it("marks readings outdated once elapsed time reaches 3 minutes (180 seconds)", () => {
+    const lastReading = "2026-12-03T10:00:00+08:00";
+
+    expect(isReadingOutdated(true, lastReading, "2026-12-03T10:02:59+08:00")).toBe(false);
+    expect(isReadingOutdated(true, lastReading, "2026-12-03T10:03:00+08:00")).toBe(true);
+    expect(isReadingOutdated(false, lastReading, "2026-12-03T10:05:00+08:00")).toBe(true);
+    expect(isReadingOutdated(true, undefined, "2026-12-03T10:05:00+08:00")).toBe(true);
+  });
+
+  it("computes non-negative elapsed seconds between timestamps", () => {
+    expect(getElapsedSeconds("2026-12-03T10:00:00+08:00", "2026-12-03T10:04:30+08:00")).toBe(270);
+    expect(getElapsedSeconds("2026-12-03T10:05:00+08:00", "2026-12-03T10:00:00+08:00")).toBe(0);
+  });
+
+  it("detects genuine connectivity gaps longer than 3 minutes without inventing values", () => {
+    const records = [
+      makeReading("t-1", "2026-12-03T10:00:00+08:00", 5.0),
+      makeReading("t-2", "2026-12-03T10:01:00+08:00", 5.1),
+      makeReading("t-3", "2026-12-03T10:21:00+08:00", 5.3),
+    ];
+
+    const gaps = detectConnectivityGaps(records);
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0].minutes).toBe(20);
+  });
+
+  it("computes min, max, average, and separate out-of-range events accurately", () => {
+    const records = [
+      makeReading("t-1", "2026-12-03T10:00:00+08:00", 5.0),
+      makeReading("t-2", "2026-12-03T10:01:00+08:00", 8.6),
+      makeReading("t-3", "2026-12-03T10:02:00+08:00", 9.0),
+      makeReading("t-4", "2026-12-03T10:03:00+08:00", 5.2),
+      makeReading("t-5", "2026-12-03T10:04:00+08:00", 1.6),
+    ];
+
+    const stats = computeTemperatureStats(records);
+    expect(stats.min).toBe(1.6);
+    expect(stats.max).toBe(9.0);
+    expect(stats.avg).toBe(5.9);
+    expect(stats.outOfRangeReadings).toBe(3);
+    expect(stats.outOfRangeEvents).toBe(2);
+  });
+
+  it("separates latest sensor readings from manual backup logs", () => {
+    const records = [
+      makeReading("t-1", "2026-12-03T10:00:00+08:00", 5.2, "Simulated sensor"),
+      makeReading("t-2", "2026-12-03T10:10:00+08:00", 4.9, "Manual reading"),
+    ];
+
+    expect(getLatestSensorReading(records)?.id).toBe("t-1");
+    expect(getLatestManualReading(records)?.id).toBe("t-2");
+  });
+
+  it("splits chart segments at connectivity gaps and marks peak excursions", () => {
+    const records = [
+      makeReading("t-1", "2026-12-03T10:00:00+08:00", 5.0),
+      makeReading("t-2", "2026-12-03T10:01:00+08:00", 8.8),
+      makeReading("t-3", "2026-12-03T10:02:00+08:00", 9.4),
+      makeReading("t-4", "2026-12-03T10:03:00+08:00", 5.4),
+      makeReading("t-5", "2026-12-03T10:25:00+08:00", 5.1),
+    ];
+
+    const series = buildChartSeries(records, 100);
+    expect(series.segments).toHaveLength(2);
+    expect(series.gaps).toHaveLength(1);
+    expect(series.excursionMarkerIds.has("t-3")).toBe(true);
+    expect(series.excursionMarkerIds.has("t-2")).toBe(false);
+  });
+});

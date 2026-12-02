@@ -11,7 +11,12 @@ import { createDefaultFilters, createSeedData } from "../data/seedData";
 import { getTemperatureStatus } from "../logic/temperature";
 import type { AppData, TemperatureRecord } from "../types";
 
-type CompactTemperatureTuple = [timestamp: string, temperature: number, sourceFlag: 0 | 1];
+type CompactTemperatureTuple = [
+  timestamp: string,
+  temperature: number,
+  sourceFlag: 0 | 1,
+  note?: string,
+];
 
 type PersistedDemoState = Omit<AppData, "temperatures"> & {
   temperatures: CompactTemperatureTuple[];
@@ -53,7 +58,8 @@ export function loadPersistedDemoState(): AppData {
       timestamp: tuple[0],
       temperature: tuple[1],
       status: getTemperatureStatus(tuple[1]),
-      source: tuple[2] === 1 ? "Manual demonstration" : "Simulated sensor",
+      source: tuple[2] === 1 ? "Manual reading" : "Simulated sensor",
+      ...(tuple[3] ? { note: tuple[3] } : {}),
     }));
 
     const defaults = createDefaultFilters();
@@ -68,6 +74,9 @@ export function loadPersistedDemoState(): AppData {
       currentDemoTime: parsed.currentDemoTime ?? base.currentDemoTime,
       disconnectedAt: parsed.disconnectedAt ?? null,
       inventory: parsed.inventory ?? base.inventory,
+      stockMovements: Array.isArray(parsed.stockMovements)
+        ? parsed.stockMovements
+        : base.stockMovements,
       alerts: parsed.alerts ?? base.alerts,
       temperatures,
       simulation: parsed.simulation ?? {
@@ -95,11 +104,13 @@ export function savePersistedDemoState(data: AppData): void {
   try {
     const payload: PersistedDemoState = {
       ...data,
-      temperatures: data.temperatures.map((record) => [
-        record.timestamp,
-        record.temperature,
-        record.source === "Manual demonstration" ? 1 : 0,
-      ]),
+      temperatures: data.temperatures.map((record) => {
+        const sourceFlag: 0 | 1 = record.source === "Manual reading" ? 1 : 0;
+        if (record.note) {
+          return [record.timestamp, record.temperature, sourceFlag, record.note];
+        }
+        return [record.timestamp, record.temperature, sourceFlag];
+      }),
     };
     localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(payload));
   } catch (error) {

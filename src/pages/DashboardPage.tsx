@@ -10,6 +10,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { ManualReadingModal } from "../components/ManualReadingModal";
 import { StatusBadge } from "../components/StatusBadge";
 import { StorageMonitor } from "../components/StorageMonitor";
 import { TemperatureChart } from "../components/TemperatureChart";
@@ -22,7 +23,11 @@ import {
   pluralizeUnit,
   STOCK_STATUS_LABELS,
 } from "../logic/inventory";
-import { computeTemperatureStats, isReadingOutdated } from "../logic/temperature";
+import {
+  computeTemperatureStats,
+  getLatestSensorReading,
+  isReadingOutdated,
+} from "../logic/temperature";
 import { useAppState } from "../state/AppState";
 import type { AlertRecord, AlertType, StockStatus } from "../types";
 import { formatDateTime } from "../utils/formatters";
@@ -49,8 +54,9 @@ function getAlertIcon(type: AlertType) {
 }
 
 export function DashboardPage() {
-  const { data, navigateTo } = useAppState();
+  const { data, dispatchWithUndo, navigateTo } = useAppState();
   const [period, setPeriod] = useState<OverviewPeriod>("24h");
+  const [showManualModal, setShowManualModal] = useState(false);
 
   const summary = useMemo(() => getInventorySummary(data.inventory), [data.inventory]);
 
@@ -85,15 +91,28 @@ export function DashboardPage() {
     [data.inventory],
   );
 
-  const latest = data.temperatures[data.temperatures.length - 1];
-  const isOutdated = isReadingOutdated(data.deviceOnline, latest?.timestamp, data.currentDemoTime);
+  const latestSensor = getLatestSensorReading(data.temperatures);
+  const isOutdated = isReadingOutdated(
+    data.deviceOnline,
+    latestSensor?.timestamp,
+    data.currentDemoTime,
+  );
   const isTemperatureUnavailable = !data.deviceOnline || isOutdated;
 
   const temperatureShortcutSubtitle = isTemperatureUnavailable
     ? "Current reading unavailable"
-    : latest
-      ? `${latest.temperature.toFixed(1)}°C · view history`
+    : latestSensor
+      ? `${latestSensor.temperature.toFixed(1)}°C · view history`
       : "View history";
+
+  const handleSaveManualReading = (temperature: number, note?: string) => {
+    dispatchWithUndo(
+      { type: "RECORD_MANUAL_TEMPERATURE", temperature, note },
+      `manual reading (${temperature.toFixed(1)}°C)`,
+      `Logged manual backup reading (${temperature.toFixed(1)}°C).`,
+    );
+    setShowManualModal(false);
+  };
 
   const openAlertSource = (alert: AlertRecord) => {
     if (alert.type === "stock-low" || alert.type === "stock-out") {
@@ -128,6 +147,7 @@ export function DashboardPage() {
       <div className="dashboard-hero">
         <StorageMonitor
           data={data}
+          onLogManualReading={() => setShowManualModal(true)}
           onOpenHistory={() =>
             navigateTo("temperature", {
               tempRange: "24h",
@@ -160,7 +180,9 @@ export function DashboardPage() {
                 <small>{temperatureShortcutSubtitle}</small>
               </div>
               <strong className="summary-rail__val">
-                {isTemperatureUnavailable || !latest ? "—" : `${latest.temperature.toFixed(1)}°C`}
+                {isTemperatureUnavailable || !latestSensor
+                  ? "—"
+                  : `${latestSensor.temperature.toFixed(1)}°C`}
               </strong>
               <ChevronRight className="summary-rail__chev" />
             </button>
@@ -469,6 +491,13 @@ export function DashboardPage() {
           )}
         </section>
       </div>
+      {showManualModal && (
+        <ManualReadingModal
+          deviceOnline={data.deviceOnline}
+          onClose={() => setShowManualModal(false)}
+          onConfirm={handleSaveManualReading}
+        />
+      )}
     </div>
   );
 }

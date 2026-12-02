@@ -1,7 +1,7 @@
 import { AlertCircle, ArrowRight, Check, Eye, EyeOff, KeyRound, Mail } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { BrandMark } from "../components/BrandMark";
-import { DEMO_ACCOUNT } from "../constants/monitoring";
+import { APP_VERSION, DEMO_ACCOUNT } from "../constants/monitoring";
 import { useAppState } from "../state/AppState";
 
 export function LoginPage() {
@@ -66,7 +66,7 @@ export function LoginPage() {
         <div className="login-story__inner">
           <header className="login-story__top login-reveal">
             <BrandMark variant="login-dark" />
-            <span className="login-version-tag">v1.4 · Prototype</span>
+            <span className="login-version-tag">{APP_VERSION.toLowerCase()} · Prototype</span>
           </header>
 
           <div className="login-story__main">
@@ -172,7 +172,7 @@ export function LoginPage() {
         <div className="login-mobile-hero">
           <div className="login-mobile-hero__inner">
             <BrandMark variant="sidebar" />
-            <span className="login-version-tag">v1.4</span>
+            <span className="login-version-tag">{APP_VERSION.toLowerCase()}</span>
           </div>
         </div>
 

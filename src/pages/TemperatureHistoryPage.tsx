@@ -1,15 +1,19 @@
 import {
   ArrowDownUp,
   CalendarDays,
+  ClipboardPlus,
   Clock3,
+  Download,
   Eye,
   FilterX,
+  Printer,
   Radio,
   Thermometer,
   WifiOff,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { HelpTip } from "../components/HelpTip";
+import { ManualReadingModal } from "../components/ManualReadingModal";
 import { Modal } from "../components/Modal";
 import { Pagination } from "../components/Pagination";
 import { StatusBadge } from "../components/StatusBadge";
@@ -18,11 +22,13 @@ import { PAGE_SIZES, STORAGE_UNIT_NAME, TEMPERATURE_LIMITS } from "../constants/
 import {
   computeTemperatureStats,
   detectConnectivityGaps,
+  getLatestSensorReading,
   isReadingOutdated,
   TEMPERATURE_STATUS_LABELS,
 } from "../logic/temperature";
 import { useAppState } from "../state/AppState";
 import type { DateRangePreset, TemperatureRecord, TemperatureStatus } from "../types";
+import { buildTemperatureCsv, downloadCsvFile } from "../utils/export";
 import { formatDateTime, getPhDateKey, toPhIso } from "../utils/formatters";
 
 const RANGE_PRESETS: Array<{ key: DateRangePreset; label: string }> = [
@@ -34,10 +40,11 @@ const RANGE_PRESETS: Array<{ key: DateRangePreset; label: string }> = [
 ];
 
 export function TemperatureHistoryPage() {
-  const { data, dispatch } = useAppState();
+  const { data, dispatch, dispatchWithUndo, notify } = useAppState();
   const { preset, status, startDate, endDate, sortOrder } = data.filters.temperature;
   const [page, setPage] = useState(1);
   const [selectedRecord, setSelectedRecord] = useState<TemperatureRecord | null>(null);
+  const [showManualModal, setShowManualModal] = useState(false);
 
   const updateFilters = (patch: Partial<typeof data.filters.temperature>) => {
     dispatch({ type: "UPDATE_TEMPERATURE_FILTERS", patch });
@@ -47,8 +54,12 @@ export function TemperatureHistoryPage() {
   const hasInvalidDateRange = Boolean(
     preset === "custom" && startDate && endDate && startDate > endDate,
   );
-  const latest = data.temperatures[data.temperatures.length - 1];
-  const isOutdated = isReadingOutdated(data.deviceOnline, latest?.timestamp, data.currentDemoTime);
+  const latestSensor = getLatestSensorReading(data.temperatures);
+  const isOutdated = isReadingOutdated(
+    data.deviceOnline,
+    latestSensor?.timestamp,
+    data.currentDemoTime,
+  );
   const isUnavailable = !data.deviceOnline || isOutdated;
 
   const dateFiltered = useMemo(() => {
@@ -129,16 +140,86 @@ export function TemperatureHistoryPage() {
     updateFilters({ preset: nextPreset });
   };
 
+  const handleSaveManualReading = (temperature: number, note?: string) => {
+    dispatchWithUndo(
+      { type: "RECORD_MANUAL_TEMPERATURE", temperature, note },
+      `manual reading (${temperature.toFixed(1)}°C)`,
+      `Logged manual reading (${temperature.toFixed(1)}°C).`,
+    );
+    setShowManualModal(false);
+    setPage(1);
+  };
+
+  const handleExportCsv = () => {
+    if (sortedRecords.length === 0) {
+      notify("No temperature readings match the current filter to export.", "info");
+      return;
+    }
+    const csv = buildTemperatureCsv(sortedRecords);
+    const dateStamp = getPhDateKey(data.currentDemoTime);
+    downloadCsvFile(`bantaylunas-temperature-log-${dateStamp}.csv`, csv);
+    notify(`Exported ${sortedRecords.length.toLocaleString()} temperature readings to CSV.`);
+  };
+
+  const handlePrintLog = () => {
+    window.print();
+  };
+
+  const activeRangeLabel =
+    preset === "custom"
+      ? `${startDate || minDate} to ${endDate || maxDate}`
+      : (RANGE_PRESETS.find((option) => option.key === preset)?.label ?? "Last 24 hours");
+
   return (
     <div className="page-stack">
-      <header className="page-heading">
+      <div className="print-report-header">
+        <div>
+          <strong>BantayLunas — Cold-Chain Temperature Log</strong>
+          <p>
+            {STORAGE_UNIT_NAME} · Range: {activeRangeLabel} · Limit: {TEMPERATURE_LIMITS.min}°C–
+            {TEMPERATURE_LIMITS.max}°C (illustrative prototype)
+          </p>
+        </div>
+        <div>
+          <span>Generated: {formatDateTime(data.currentDemoTime)} PHT</span>
+          <span>
+            {sortedRecords.length.toLocaleString()} readings · {stats.outOfRangeEvents} out-of-range
+            events
+          </span>
+        </div>
+      </div>
+
+      <header className="page-heading page-heading--action">
         <div>
           <p className="eyebrow">{STORAGE_UNIT_NAME} · 60-second simulated interval</p>
           <h1>Temperature History</h1>
           <p>
             Explore 7 days of chronological simulated sensor readings, connectivity interruptions,
-            and measurements outside the illustrative configured range.
+            and manual backup entries.
           </p>
+        </div>
+        <div className="page-actions no-print">
+          <button
+            type="button"
+            className="button button--secondary button--compact"
+            onClick={handleExportCsv}
+          >
+            <Download /> Export CSV
+          </button>
+          <button
+            type="button"
+            className="button button--secondary button--compact"
+            onClick={handlePrintLog}
+          >
+            <Printer /> Print log
+          </button>
+          <button
+            type="button"
+            className="button button--primary button--compact"
+            onClick={() => setShowManualModal(true)}
+          >
+            <ClipboardPlus /> Log manual reading
+          </button>
         </div>
       </header>
 
@@ -148,12 +229,21 @@ export function TemperatureHistoryPage() {
           <div>
             <strong>Current temperature unavailable</strong>
             <p>
-              The simulated sensor connection is interrupted. The last successful reading below is
+              The simulated sensor connection is interrupted. The last sensor reading below is
               historical and must not be treated as a current measurement. Use temporary manual
               backup recording as appropriate.
             </p>
           </div>
-          <StatusBadge tone="offline">Outdated reading</StatusBadge>
+          <div className="offline-banner__actions no-print">
+            <StatusBadge tone="offline">Outdated reading</StatusBadge>
+            <button
+              type="button"
+              className="button button--secondary button--compact"
+              onClick={() => setShowManualModal(true)}
+            >
+              <ClipboardPlus /> Log manual reading
+            </button>
+          </div>
         </div>
       )}
 
@@ -368,7 +458,16 @@ export function TemperatureHistoryPage() {
                               {TEMPERATURE_STATUS_LABELS[record.status]}
                             </StatusBadge>
                           </td>
-                          <td>{record.source}</td>
+                          <td>
+                            {record.source === "Manual reading" ? (
+                              <div className="source-cell">
+                                <StatusBadge tone="info">Manual reading</StatusBadge>
+                                {record.note && <span className="table-sub">{record.note}</span>}
+                              </div>
+                            ) : (
+                              record.source
+                            )}
+                          </td>
                           <td>
                             <div className="row-actions">
                               <button
@@ -397,7 +496,13 @@ export function TemperatureHistoryPage() {
                       </div>
                       <p>{formatDateTime(record.timestamp)} PHT</p>
                       <div className="mobile-records__foot">
-                        <span>{record.source}</span>
+                        <span>
+                          {record.source === "Manual reading" ? (
+                            <StatusBadge tone="info">Manual reading</StatusBadge>
+                          ) : (
+                            record.source
+                          )}
+                        </span>
                         <button
                           type="button"
                           className="inline-jump"
@@ -406,6 +511,7 @@ export function TemperatureHistoryPage() {
                           Details →
                         </button>
                       </div>
+                      {record.note && <p className="table-sub">{record.note}</p>}
                     </article>
                   ))}
                 </div>
@@ -476,12 +582,25 @@ export function TemperatureHistoryPage() {
               </div>
               <div>
                 <dt>Source</dt>
-                <dd>{selectedRecord.source}</dd>
+                <dd>
+                  {selectedRecord.source === "Manual reading" ? (
+                    <StatusBadge tone="info">Manual reading</StatusBadge>
+                  ) : (
+                    selectedRecord.source
+                  )}
+                </dd>
               </div>
+              {selectedRecord.note && (
+                <div className="detail-grid__full">
+                  <dt>Staff note</dt>
+                  <dd>{selectedRecord.note}</dd>
+                </div>
+              )}
             </dl>
             <p className="detail-note">
-              Simulated measurement for prototype demonstration only. Temperature records support
-              human monitoring and do not determine whether stored products remain safe for use.
+              {selectedRecord.source === "Manual reading"
+                ? "Manual backup measurement logged in this prototype session. Supports human monitoring and does not determine whether stored products remain safe for use."
+                : "Simulated measurement for prototype demonstration only. Temperature records support human monitoring and do not determine whether stored products remain safe for use."}
             </p>
             <div className="modal-actions">
               <button
@@ -494,6 +613,14 @@ export function TemperatureHistoryPage() {
             </div>
           </div>
         </Modal>
+      )}
+
+      {showManualModal && (
+        <ManualReadingModal
+          deviceOnline={data.deviceOnline}
+          onClose={() => setShowManualModal(false)}
+          onConfirm={handleSaveManualReading}
+        />
       )}
     </div>
   );

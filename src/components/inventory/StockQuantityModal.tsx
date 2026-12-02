@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { STOCK_MOVEMENT_REASONS } from "../../constants/monitoring";
 import {
   calculateUpdatedQuantity,
   getStockStatus,
@@ -7,14 +8,14 @@ import {
   STOCK_STATUS_LABELS,
   type QuantityUpdateMode,
 } from "../../logic/inventory";
-import type { InventoryItem } from "../../types";
+import type { InventoryItem, StockMovementReason } from "../../types";
 import { Modal } from "../Modal";
 import { StatusBadge } from "../StatusBadge";
 
 interface StockQuantityModalProps {
   item: InventoryItem;
   onClose: () => void;
-  onConfirm: (id: string, nextQuantity: number) => void;
+  onConfirm: (id: string, nextQuantity: number, reason: StockMovementReason, note?: string) => void;
 }
 
 const MODE_OPTIONS: Array<{ key: QuantityUpdateMode; label: string }> = [
@@ -22,6 +23,13 @@ const MODE_OPTIONS: Array<{ key: QuantityUpdateMode; label: string }> = [
   { key: "reduce", label: "Reduce stock" },
   { key: "set", label: "Set quantity" },
 ];
+
+function getDefaultReasonForMode(mode: QuantityUpdateMode): StockMovementReason {
+  if (mode === "add") return "Restocked";
+  if (mode === "reduce") return "Dispensed";
+
+  return "Physical count adjustment";
+}
 
 function getAmountLabel(mode: QuantityUpdateMode, unitPlural: string): string {
   if (mode === "add") return `Quantity to add (${unitPlural})`;
@@ -47,6 +55,8 @@ function formatAdjustmentSummary(
 export function StockQuantityModal({ item, onClose, onConfirm }: StockQuantityModalProps) {
   const [mode, setMode] = useState<QuantityUpdateMode>("add");
   const [amountInput, setAmountInput] = useState("10");
+  const [reason, setReason] = useState<StockMovementReason>("Restocked");
+  const [note, setNote] = useState("");
   const [hasEdited, setHasEdited] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,6 +74,7 @@ export function StockQuantityModal({ item, onClose, onConfirm }: StockQuantityMo
 
   const handleModeChange = (nextMode: QuantityUpdateMode) => {
     setMode(nextMode);
+    setReason(getDefaultReasonForMode(nextMode));
     setHasEdited(true);
     setError(null);
     setAmountInput(nextMode === "set" ? String(item.quantity) : "10");
@@ -94,7 +105,7 @@ export function StockQuantityModal({ item, onClose, onConfirm }: StockQuantityMo
       return;
     }
 
-    onConfirm(item.id, resultingQuantity);
+    onConfirm(item.id, resultingQuantity, reason, note.trim() || undefined);
   };
 
   const pluralUnits = pluralizeUnit(2, item.unit);
@@ -130,28 +141,63 @@ export function StockQuantityModal({ item, onClose, onConfirm }: StockQuantityMo
             </div>
           </div>
 
+          <div className="modal-form-grid">
+            <div className="field">
+              <label htmlFor="stock-amount">{getAmountLabel(mode, pluralUnits)}</label>
+              <input
+                id="stock-amount"
+                type="number"
+                inputMode="numeric"
+                min="0"
+                step="1"
+                value={amountInput}
+                onChange={(event) => {
+                  setAmountInput(event.target.value);
+                  setHasEdited(true);
+                  setError(null);
+                }}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? "stock-amount-error" : undefined}
+              />
+              {error && (
+                <span className="field-error" id="stock-amount-error" role="alert">
+                  {error}
+                </span>
+              )}
+            </div>
+
+            <div className="field">
+              <label htmlFor="stock-reason">Movement reason</label>
+              <select
+                id="stock-reason"
+                value={reason}
+                onChange={(event) => {
+                  setReason(event.target.value as StockMovementReason);
+                  setHasEdited(true);
+                }}
+              >
+                {STOCK_MOVEMENT_REASONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <div className="field">
-            <label htmlFor="stock-amount">{getAmountLabel(mode, pluralUnits)}</label>
+            <label htmlFor="stock-note">Short note (optional)</label>
             <input
-              id="stock-amount"
-              type="number"
-              inputMode="numeric"
-              min="0"
-              step="1"
-              value={amountInput}
+              id="stock-note"
+              type="text"
+              maxLength={120}
+              value={note}
+              placeholder="e.g., Morning immunization clinic or MHO delivery"
               onChange={(event) => {
-                setAmountInput(event.target.value);
+                setNote(event.target.value);
                 setHasEdited(true);
-                setError(null);
               }}
-              aria-invalid={Boolean(error)}
-              aria-describedby={error ? "stock-amount-error" : undefined}
             />
-            {error && (
-              <span className="field-error" id="stock-amount-error" role="alert">
-                {error}
-              </span>
-            )}
           </div>
 
           <div className="qty-preview qty-preview--three" aria-live="polite">

@@ -21,7 +21,10 @@ import type {
   NavigationIntent,
   PageId,
   ReturnContext,
+  StockMovementReason,
+  StockMovementRecord,
   TemperatureRecord,
+  TemperatureSource,
   Toast,
   UndoSnapshot,
 } from "../types";
@@ -32,14 +35,44 @@ function createTemperatureRecord(
   count: number,
   timestamp: string,
   temperature: number,
+  source: TemperatureSource = "Simulated sensor",
+  note?: string,
 ): TemperatureRecord {
   const rounded = Math.round(temperature * 10) / 10;
+  const trimmedNote = note?.trim();
+
   return {
     id: `temp-${count + 1}-${Date.parse(timestamp)}`,
     timestamp,
     temperature: rounded,
     status: getTemperatureStatus(rounded),
-    source: "Simulated sensor",
+    source,
+    ...(trimmedNote ? { note: trimmedNote } : {}),
+  };
+}
+
+function createStockMovement(
+  item: InventoryItem,
+  previousQuantity: number,
+  newQuantity: number,
+  reason: StockMovementReason,
+  recordedAt: string,
+  note?: string,
+): StockMovementRecord {
+  const trimmedNote = note?.trim();
+
+  return {
+    id: `mov-${Date.parse(recordedAt)}-${Math.random().toString(36).slice(2, 6)}`,
+    itemId: item.id,
+    itemCode: item.code,
+    itemName: item.name,
+    previousQuantity,
+    newQuantity,
+    change: newQuantity - previousQuantity,
+    unit: item.unit,
+    reason,
+    ...(trimmedNote ? { note: trimmedNote } : {}),
+    recordedAt,
   };
 }
 
@@ -51,6 +84,7 @@ function captureSnapshot(data: AppData, label: string): UndoSnapshot {
     disconnectedAt: data.disconnectedAt,
     temperatures: data.temperatures.map((record) => ({ ...record })),
     inventory: data.inventory.map((item) => ({ ...item })),
+    stockMovements: data.stockMovements.map((movement) => ({ ...movement })),
     alerts: data.alerts.map((alert) => ({ ...alert })),
     nextAlertSeq: data.nextAlertSeq,
   };
@@ -75,21 +109,77 @@ function appReducer(data: AppData, action: AppAction): AppData {
     case "SAVE_ITEM": {
       const eventTime = addSecondsPh(data.currentDemoTime, 15);
       const savedItem: InventoryItem = { ...action.item, updatedAt: eventTime };
-      const exists = data.inventory.some((item) => item.id === savedItem.id);
-      const inventory = exists
+      const existingItem = data.inventory.find((item) => item.id === savedItem.id);
+      const inventory = existingItem
         ? data.inventory.map((item) => (item.id === savedItem.id ? savedItem : item))
         : [...data.inventory, savedItem];
 
+      let stockMovements = data.stockMovements;
+      if (!existingItem) {
+        const movement = createStockMovement(
+          savedItem,
+          0,
+          savedItem.quantity,
+          "Initial record",
+          eventTime,
+          "Added supply record",
+        );
+        stockMovements = [movement, ...data.stockMovements];
+      } else if (existingItem.quantity !== savedItem.quantity) {
+        const movement = createStockMovement(
+          savedItem,
+          existingItem.quantity,
+          savedItem.quantity,
+          "Physical count adjustment",
+          eventTime,
+          "Updated during record edit",
+        );
+        stockMovements = [movement, ...data.stockMovements];
+      }
+
+      return syncAlerts(
+        { ...data, currentDemoTime: eventTime, inventory, stockMovements },
+        eventTime,
+      );
+    }
+
+    case "DELETE_ITEM": {
+      const target = data.inventory.find((item) => item.id === action.id);
+      if (!target) return data;
+
+      const eventTime = addSecondsPh(data.currentDemoTime, 15);
+      const inventory = data.inventory.filter((item) => item.id !== action.id);
+
+      // Reconciling alerts resolves any open stock warning tied to the removed record.
       return syncAlerts({ ...data, currentDemoTime: eventTime, inventory }, eventTime);
     }
 
     case "UPDATE_QUANTITY": {
+      const target = data.inventory.find((item) => item.id === action.id);
+      if (!target) return data;
+
       const eventTime = addSecondsPh(data.currentDemoTime, 15);
       const inventory = data.inventory.map((item) =>
         item.id === action.id ? { ...item, quantity: action.quantity, updatedAt: eventTime } : item,
       );
+      const movement = createStockMovement(
+        target,
+        target.quantity,
+        action.quantity,
+        action.reason,
+        eventTime,
+        action.note,
+      );
 
-      return syncAlerts({ ...data, currentDemoTime: eventTime, inventory }, eventTime);
+      return syncAlerts(
+        {
+          ...data,
+          currentDemoTime: eventTime,
+          inventory,
+          stockMovements: [movement, ...data.stockMovements],
+        },
+        eventTime,
+      );
     }
 
     case "APPLY_TEMPERATURE": {
@@ -107,6 +197,28 @@ function appReducer(data: AppData, action: AppAction): AppData {
           ...data,
           currentDemoTime: eventTime,
           simulation: action.mode ? { ...data.simulation, mode: action.mode } : data.simulation,
+          temperatures: [...data.temperatures, record],
+        },
+        eventTime,
+      );
+    }
+
+    case "RECORD_MANUAL_TEMPERATURE": {
+      // Advance by 15 seconds so the manual log sits cleanly in chronological order
+      // without changing deviceOnline status when the sensor is offline.
+      const eventTime = addSecondsPh(data.currentDemoTime, 15);
+      const record = createTemperatureRecord(
+        data.temperatures.length,
+        eventTime,
+        action.temperature,
+        "Manual reading",
+        action.note,
+      );
+
+      return syncAlerts(
+        {
+          ...data,
+          currentDemoTime: eventTime,
           temperatures: [...data.temperatures, record],
         },
         eventTime,
@@ -197,11 +309,16 @@ function appReducer(data: AppData, action: AppAction): AppData {
     }
 
     case "ACKNOWLEDGE_ALERT": {
-      const alerts = data.alerts.map((alert) =>
-        alert.id === action.id && !alert.acknowledgedAt
-          ? { ...alert, acknowledgedAt: data.currentDemoTime }
-          : alert,
-      );
+      const trimmedNote = action.note?.trim();
+      const alerts = data.alerts.map((alert) => {
+        if (alert.id !== action.id) return alert;
+
+        return {
+          ...alert,
+          acknowledgedAt: alert.acknowledgedAt ?? data.currentDemoTime,
+          reviewNote: trimmedNote || alert.reviewNote,
+        };
+      });
       return { ...data, alerts };
     }
 
@@ -216,8 +333,26 @@ function appReducer(data: AppData, action: AppAction): AppData {
       const inventory = data.inventory.map((item) =>
         item.id === target.id ? { ...item, quantity: nextQuantity, updatedAt: eventTime } : item,
       );
+      const scenarioReason: StockMovementReason =
+        action.scenario === "replenish" ? "Restocked" : "Dispensed";
+      const movement = createStockMovement(
+        target,
+        target.quantity,
+        nextQuantity,
+        scenarioReason,
+        eventTime,
+        "Demonstration scenario",
+      );
 
-      return syncAlerts({ ...data, currentDemoTime: eventTime, inventory }, eventTime);
+      return syncAlerts(
+        {
+          ...data,
+          currentDemoTime: eventTime,
+          inventory,
+          stockMovements: [movement, ...data.stockMovements],
+        },
+        eventTime,
+      );
     }
 
     case "UPDATE_INVENTORY_FILTERS":
@@ -291,6 +426,7 @@ function appReducer(data: AppData, action: AppAction): AppData {
         disconnectedAt: action.snapshot.disconnectedAt,
         temperatures: action.snapshot.temperatures,
         inventory: action.snapshot.inventory,
+        stockMovements: action.snapshot.stockMovements,
         alerts: action.snapshot.alerts,
         nextAlertSeq: action.snapshot.nextAlertSeq,
       };

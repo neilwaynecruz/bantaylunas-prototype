@@ -8,11 +8,11 @@ import type {
   InventoryItem,
 } from "../types";
 import { getStockStatus, pluralizeUnit } from "./inventory";
-import { getElapsedSeconds, isReadingOutdated } from "./temperature";
+import { getElapsedSeconds, getLatestSensorReading, isReadingOutdated } from "./temperature";
 
 export type AlertDescriptor = Omit<
   AlertRecord,
-  "id" | "startedAt" | "resolvedAt" | "acknowledgedAt"
+  "id" | "startedAt" | "resolvedAt" | "acknowledgedAt" | "reviewNote"
 >;
 
 export function getAlertFamily(type: AlertType): AlertFamily {
@@ -81,37 +81,54 @@ export function buildStockAlertDescriptor(item: InventoryItem): AlertDescriptor 
 
 export function evaluateActiveAlerts(data: AppData): AlertDescriptor[] {
   const expected: AlertDescriptor[] = [];
-  const latest = data.temperatures[data.temperatures.length - 1];
-  const outdated = isReadingOutdated(data.deviceOnline, latest?.timestamp, data.currentDemoTime);
+  const latestAny = data.temperatures[data.temperatures.length - 1];
+  const latestSensor = getLatestSensorReading(data.temperatures);
+  const sensorOutdated = isReadingOutdated(
+    data.deviceOnline,
+    latestSensor?.timestamp,
+    data.currentDemoTime,
+  );
 
-  if (data.deviceOnline && !outdated && latest) {
-    if (latest.status === "above") {
+  // Use the latest reading for temperature warnings when either the sensor is active
+  // OR staff logged a manual backup reading during an outage.
+  const canEvaluateTemperature =
+    Boolean(latestAny) &&
+    ((data.deviceOnline && !sensorOutdated) || latestAny?.source === "Manual reading");
+
+  if (canEvaluateTemperature && latestAny) {
+    const sourceTag = latestAny.source === "Manual reading" ? " (manual backup reading)" : "";
+
+    if (latestAny.status === "above") {
       expected.push({
         key: "temperature-high:storage",
         type: "temperature-high",
         title: "High-temperature warning",
-        message: `${STORAGE_UNIT_NAME} reached ${latest.temperature.toFixed(1)}°C, above the set upper limit of ${TEMPERATURE_LIMITS.max}°C. Check the storage unit.`,
-        related: `${STORAGE_UNIT_NAME} · ${latest.temperature.toFixed(1)}°C · set upper limit ${TEMPERATURE_LIMITS.max}°C`,
+        message: `${STORAGE_UNIT_NAME} reached ${latestAny.temperature.toFixed(1)}°C${sourceTag}, above the set upper limit of ${TEMPERATURE_LIMITS.max}°C. Check the storage unit.`,
+        related: `${STORAGE_UNIT_NAME} · ${latestAny.temperature.toFixed(1)}°C · set upper limit ${TEMPERATURE_LIMITS.max}°C`,
         relatedTarget: STORAGE_UNIT_NAME,
-        recordedValue: `${latest.temperature.toFixed(1)}°C`,
+        recordedValue: `${latestAny.temperature.toFixed(1)}°C`,
         guidance: "Check the storage temperature and follow established storage procedures.",
       });
-    } else if (latest.status === "below") {
+    } else if (latestAny.status === "below") {
       expected.push({
         key: "temperature-low:storage",
         type: "temperature-low",
         title: "Low-temperature warning",
-        message: `${STORAGE_UNIT_NAME} dropped to ${latest.temperature.toFixed(1)}°C, below the set lower limit of ${TEMPERATURE_LIMITS.min}°C. Check the storage unit.`,
-        related: `${STORAGE_UNIT_NAME} · ${latest.temperature.toFixed(1)}°C · set lower limit ${TEMPERATURE_LIMITS.min}°C`,
+        message: `${STORAGE_UNIT_NAME} dropped to ${latestAny.temperature.toFixed(1)}°C${sourceTag}, below the set lower limit of ${TEMPERATURE_LIMITS.min}°C. Check the storage unit.`,
+        related: `${STORAGE_UNIT_NAME} · ${latestAny.temperature.toFixed(1)}°C · set lower limit ${TEMPERATURE_LIMITS.min}°C`,
         relatedTarget: STORAGE_UNIT_NAME,
-        recordedValue: `${latest.temperature.toFixed(1)}°C`,
+        recordedValue: `${latestAny.temperature.toFixed(1)}°C`,
         guidance: "Check the storage temperature and follow established storage procedures.",
       });
     }
   }
 
-  if (!data.deviceOnline && outdated) {
-    const elapsedSeconds = latest ? getElapsedSeconds(latest.timestamp, data.currentDemoTime) : 0;
+  // Connectivity alerts always inspect the last IoT sensor reading so manual backups
+  // do not falsely make an offline sensor appear online.
+  if (!data.deviceOnline && sensorOutdated) {
+    const elapsedSeconds = latestSensor
+      ? getElapsedSeconds(latestSensor.timestamp, data.currentDemoTime)
+      : 0;
     const elapsedMinutes = Math.floor(elapsedSeconds / 60);
     expected.push({
       key: "reading-outdated:storage",
@@ -119,11 +136,13 @@ export function evaluateActiveAlerts(data: AppData): AlertDescriptor[] {
       title: "Temperature reading unavailable",
       message:
         "No new temperature reading has been received within the configured monitoring interval. Use temporary manual backup recording as appropriate.",
-      related: latest
-        ? `${STORAGE_UNIT_NAME} · last reading ${latest.temperature.toFixed(1)}°C (${elapsedMinutes} min ago)`
-        : `${STORAGE_UNIT_NAME} · no successful reading`,
+      related: latestSensor
+        ? `${STORAGE_UNIT_NAME} · last sensor reading ${latestSensor.temperature.toFixed(1)}°C (${elapsedMinutes} min ago)`
+        : `${STORAGE_UNIT_NAME} · no successful sensor reading`,
       relatedTarget: STORAGE_UNIT_NAME,
-      recordedValue: latest ? `${latest.temperature.toFixed(1)}°C (outdated)` : "Unavailable",
+      recordedValue: latestSensor
+        ? `${latestSensor.temperature.toFixed(1)}°C (outdated)`
+        : "Unavailable",
       guidance:
         "Check device connectivity. Use temporary manual temperature recording if required.",
     });

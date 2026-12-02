@@ -257,8 +257,19 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
     }
 
     setAdjustError(null);
+    let reason: "Restocked" | "Dispensed" | "Physical count adjustment" =
+      "Physical count adjustment";
+    if (adjustMode === "add") reason = "Restocked";
+    else if (adjustMode === "reduce") reason = "Dispensed";
+
     dispatchWithUndo(
-      { type: "UPDATE_QUANTITY", id: selectedItem.id, quantity: previewQuantity },
+      {
+        type: "UPDATE_QUANTITY",
+        id: selectedItem.id,
+        quantity: previewQuantity,
+        reason,
+        note: "Presentation controls adjustment",
+      },
       `stock update on ${selectedItem.name}`,
       `${selectedItem.name} updated to ${previewQuantity} ${pluralizeUnit(previewQuantity, selectedItem.unit)}.`,
     );

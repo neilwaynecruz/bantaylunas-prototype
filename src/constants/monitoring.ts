@@ -1,6 +1,6 @@
 import type { InventoryCategory } from "../types";
 
-export const APP_VERSION = "V1.4";
+export const APP_VERSION = "V1.5";
 export const STORAGE_UNIT_NAME = "Storage Unit 01";
 
 // Illustrative limits and intervals for controlled prototype testing.
@@ -60,4 +60,15 @@ export function getLiveAnchorEndMs(): number {
 
 export const STALE_DEMO_SESSION_MS = 12 * 60 * 60_000;
 export const SCENARIO_TARGET_CODE = "MED-020";
-export const DEMO_STORAGE_KEY = "bantaylunas-demo-v4";
+export const DEMO_STORAGE_KEY = "bantaylunas-demo-v5";
+
+export const MANUAL_TEMPERATURE_BOUNDS = {
+  min: -10,
+  max: 40,
+} as const;
+
+export const STOCK_MOVEMENT_REASONS = [
+  "Restocked",
+  "Dispensed",
+  "Physical count adjustment",
+] as const;

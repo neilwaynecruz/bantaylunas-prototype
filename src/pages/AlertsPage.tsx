@@ -3,11 +3,14 @@ import {
   CheckCheck,
   CheckCircle2,
   FilterX,
+  MessageSquareText,
   PackageX,
+  Search,
   Thermometer,
   WifiOff,
+  X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { HelpTip } from "../components/HelpTip";
 import { Pagination } from "../components/Pagination";
 import { StatusBadge } from "../components/StatusBadge";
@@ -32,9 +35,27 @@ function getAlertIcon(type: AlertType) {
   return Thermometer;
 }
 
+function matchesAlertSearch(alert: AlertRecord, rawQuery: string): boolean {
+  const query = rawQuery.trim().toLowerCase();
+  if (!query) return true;
+
+  const haystack = [
+    alert.id,
+    alert.title,
+    alert.relatedTarget,
+    alert.related,
+    alert.message,
+    alert.reviewNote ?? "",
+  ]
+    .join(" ")
+    .toLowerCase();
+
+  return haystack.includes(query);
+}
+
 export function AlertsPage() {
   const { data, dispatch, notify, navigateTo } = useAppState();
-  const { type: typeFilter, status: statusFilter } = data.filters.alerts;
+  const { search, type: typeFilter, status: statusFilter } = data.filters.alerts;
   const [page, setPage] = useState(1);
 
   const updateFilters = (patch: Partial<typeof data.filters.alerts>) => {
@@ -46,20 +67,27 @@ export function AlertsPage() {
   const resolvedCount = getResolvedAlerts(data).length;
 
   const typeCounts = useMemo(() => {
-    const statusMatched = data.alerts.filter((alert) => {
+    const matchingStatusAndSearch = data.alerts.filter((alert) => {
       const alertStatus = alert.resolvedAt ? "resolved" : "active";
-      return statusFilter === "all" || alertStatus === statusFilter;
+      return (
+        (statusFilter === "all" || alertStatus === statusFilter) &&
+        matchesAlertSearch(alert, search)
+      );
     });
 
     return {
-      all: statusMatched.length,
-      temperature: statusMatched.filter((alert) => getAlertFamily(alert.type) === "temperature")
-        .length,
-      inventory: statusMatched.filter((alert) => getAlertFamily(alert.type) === "inventory").length,
-      connectivity: statusMatched.filter((alert) => getAlertFamily(alert.type) === "connectivity")
-        .length,
+      all: matchingStatusAndSearch.length,
+      temperature: matchingStatusAndSearch.filter(
+        (alert) => getAlertFamily(alert.type) === "temperature",
+      ).length,
+      inventory: matchingStatusAndSearch.filter(
+        (alert) => getAlertFamily(alert.type) === "inventory",
+      ).length,
+      connectivity: matchingStatusAndSearch.filter(
+        (alert) => getAlertFamily(alert.type) === "connectivity",
+      ).length,
     };
-  }, [data.alerts, statusFilter]);
+  }, [data.alerts, statusFilter, search]);
 
   const filteredAlerts = useMemo(
     () =>
@@ -69,7 +97,8 @@ export function AlertsPage() {
           const alertStatus = alert.resolvedAt ? "resolved" : "active";
           return (
             (typeFilter === "all" || family === typeFilter) &&
-            (statusFilter === "all" || alertStatus === statusFilter)
+            (statusFilter === "all" || alertStatus === statusFilter) &&
+            matchesAlertSearch(alert, search)
           );
         })
         .sort((a, b) => {
@@ -78,7 +107,7 @@ export function AlertsPage() {
           if (statusFilter === "all" && aOrder !== bOrder) return aOrder - bOrder;
           return Date.parse(b.startedAt) - Date.parse(a.startedAt) || b.id.localeCompare(a.id);
         }),
-    [data.alerts, typeFilter, statusFilter],
+    [data.alerts, typeFilter, statusFilter, search],
   );
 
   const pageSize = PAGE_SIZES.alerts;
@@ -89,15 +118,18 @@ export function AlertsPage() {
     [filteredAlerts, safePage, pageSize],
   );
 
-  const hasFilters = typeFilter !== "all" || statusFilter !== "all";
+  const hasFilters = Boolean(search.trim()) || typeFilter !== "all" || statusFilter !== "all";
 
   const handleClearFilters = () => {
-    updateFilters({ type: "all", status: "all" });
+    updateFilters({ search: "", type: "all", status: "all" });
   };
 
-  const handleAcknowledge = (id: string) => {
-    dispatch({ type: "ACKNOWLEDGE_ALERT", id });
-    notify("Alert marked as reviewed. Underlying condition remains active.", "info");
+  const handleAcknowledge = (id: string, note?: string) => {
+    dispatch({ type: "ACKNOWLEDGE_ALERT", id, note });
+    const message = note?.trim()
+      ? "Alert marked as reviewed with your note. Underlying condition remains active."
+      : "Alert marked as reviewed. Underlying condition remains active.";
+    notify(message, "info");
   };
 
   const handleInspect = (alert: AlertRecord) => {
@@ -151,14 +183,36 @@ export function AlertsPage() {
           <strong>Alerts support human review — not clinical decisions</strong>
           <p>
             Ongoing conditions cannot be dismissed to make the dashboard appear normal. Marking an
-            active alert as reviewed records staff awareness only; resolving the underlying
-            temperature, connectivity, or stock condition automatically resolves the alert.
+            active alert as reviewed records staff awareness and optional review notes only;
+            resolving the underlying temperature, connectivity, or stock condition automatically
+            resolves the alert.
           </p>
         </div>
       </div>
 
       <section className="surface alerts-section">
         <div className="alert-toolbar">
+          <div className="search-input alert-search-input">
+            <Search />
+            <input
+              id="alerts-search"
+              aria-label="Search alerts by ID, supply, or review note"
+              placeholder="Search ID, supply, or note..."
+              value={search}
+              onChange={(event) => updateFilters({ search: event.target.value })}
+            />
+            {search && (
+              <button
+                type="button"
+                className="search-clear-btn"
+                onClick={() => updateFilters({ search: "" })}
+                aria-label="Clear alert search"
+              >
+                <X />
+              </button>
+            )}
+          </div>
+
           <div className="segmented" role="group" aria-label="Filter alert status">
             {(
               [
@@ -215,7 +269,7 @@ export function AlertsPage() {
                 <AlertItem
                   key={alert.id}
                   alert={alert}
-                  onAcknowledge={() => handleAcknowledge(alert.id)}
+                  onAcknowledge={(note) => handleAcknowledge(alert.id, note)}
                   onInspect={() => handleInspect(alert)}
                 />
               ))}
@@ -233,7 +287,7 @@ export function AlertsPage() {
           <div className="empty-state">
             <CheckCircle2 />
             <h3>No matching alerts</h3>
-            <p>There are no alert records matching the selected status and type filters.</p>
+            <p>There are no alert records matching the current search and filter selection.</p>
             <button type="button" className="button button--secondary" onClick={handleClearFilters}>
               Clear filters
             </button>
@@ -250,12 +304,26 @@ function AlertItem({
   onInspect,
 }: {
   alert: AlertRecord;
-  onAcknowledge: () => void;
+  onAcknowledge: (note?: string) => void;
   onInspect: () => void;
 }) {
+  const [isReviewing, setIsReviewing] = useState(false);
+  const [noteDraft, setNoteDraft] = useState(alert.reviewNote ?? "");
+
   const isResolved = alert.resolvedAt !== null;
   const Icon = getAlertIcon(alert.type);
   const severity = getAlertSeverity(alert.type);
+
+  const handleOpenComposer = () => {
+    setNoteDraft(alert.reviewNote ?? "");
+    setIsReviewing(true);
+  };
+
+  const handleSubmitReview = (event: FormEvent) => {
+    event.preventDefault();
+    onAcknowledge(noteDraft.trim() || undefined);
+    setIsReviewing(false);
+  };
 
   return (
     <article className={`alert-item ${isResolved ? "is-resolved" : ""}`}>
@@ -285,6 +353,45 @@ function AlertItem({
           <strong>{alert.related}</strong>
           <span>{isResolved ? `Guidance at the time: ${alert.guidance}` : alert.guidance}</span>
         </div>
+
+        {alert.reviewNote && !isReviewing && (
+          <div className="alert-staff-note">
+            <MessageSquareText aria-hidden="true" />
+            <span>
+              <strong>Staff note:</strong> {alert.reviewNote}
+            </span>
+          </div>
+        )}
+
+        {isReviewing && !isResolved && (
+          <form className="alert-review-form" onSubmit={handleSubmitReview}>
+            <label htmlFor={`review-note-${alert.id}`} className="sr-only">
+              Optional staff review note for {alert.id}
+            </label>
+            <input
+              id={`review-note-${alert.id}`}
+              type="text"
+              maxLength={140}
+              value={noteDraft}
+              onChange={(event) => setNoteDraft(event.target.value)}
+              placeholder="Optional note (e.g., Checked fridge door seal, compressor recovering)"
+              autoFocus
+            />
+            <div className="alert-review-form__actions">
+              <button
+                type="button"
+                className="button button--quiet button--compact"
+                onClick={() => setIsReviewing(false)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="button button--primary button--compact">
+                <CheckCheck /> {alert.acknowledgedAt ? "Save note" : "Confirm review"}
+              </button>
+            </div>
+          </form>
+        )}
+
         <div className="alert-item__footer">
           {alert.resolvedAt ? (
             <p className="resolution">
@@ -293,13 +400,21 @@ function AlertItem({
           ) : (
             <div className="alert-item__actions">
               {!alert.acknowledgedAt ? (
-                <button type="button" className="alert-ack-btn" onClick={onAcknowledge}>
+                <button type="button" className="alert-ack-btn" onClick={handleOpenComposer}>
                   <CheckCheck /> Mark as reviewed
                 </button>
               ) : (
-                <span className="alert-reviewed-note">
-                  <CheckCheck /> Reviewed {formatDateTime(alert.acknowledgedAt)} PHT (still active)
-                </span>
+                <div className="alert-reviewed-group">
+                  <span className="alert-reviewed-note">
+                    <CheckCheck /> Reviewed {formatDateTime(alert.acknowledgedAt)} PHT (still
+                    active)
+                  </span>
+                  {!isReviewing && (
+                    <button type="button" className="alert-note-edit" onClick={handleOpenComposer}>
+                      {alert.reviewNote ? "Edit note" : "Add note"}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}

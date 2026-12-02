@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import type { InventoryItem } from "../types";
+import {
+  calculateUpdatedQuantity,
+  generateNextItemCode,
+  getInventorySummary,
+  getStockStatus,
+  pluralizeUnit,
+  validateInventoryForm,
+} from "./inventory";
+
+const SAMPLE_ITEMS: InventoryItem[] = [
+  {
+    id: "supply-1",
+    code: "MED-001",
+    name: "Paracetamol 500 mg Tablets",
+    category: "Medicine",
+    unit: "Tablet",
+    quantity: 200,
+    minimumStock: 100,
+    updatedAt: "2026-12-03T10:00:00+08:00",
+  },
+  {
+    id: "supply-2",
+    code: "VAC-003",
+    name: "Pentavalent Vaccine",
+    category: "Vaccine",
+    unit: "Vial",
+    quantity: 8,
+    minimumStock: 10,
+    updatedAt: "2026-12-03T10:00:00+08:00",
+  },
+  {
+    id: "supply-3",
+    code: "SUP-002",
+    name: "Examination Gloves",
+    category: "Medical Supply",
+    unit: "Box",
+    quantity: 0,
+    minimumStock: 5,
+    updatedAt: "2026-12-03T10:00:00+08:00",
+  },
+];
+
+describe("inventory management logic", () => {
+  it("classifies out-of-stock, low-stock, and sufficient quantities", () => {
+    expect(getStockStatus({ quantity: 0, minimumStock: 0 })).toBe("out");
+    expect(getStockStatus({ quantity: 0, minimumStock: 10 })).toBe("out");
+    expect(getStockStatus({ quantity: 10, minimumStock: 10 })).toBe("low");
+    expect(getStockStatus({ quantity: 8, minimumStock: 10 })).toBe("low");
+    expect(getStockStatus({ quantity: 11, minimumStock: 10 })).toBe("sufficient");
+  });
+
+  it("summarizes inventory counts accurately", () => {
+    expect(getInventorySummary(SAMPLE_ITEMS)).toEqual({
+      total: 3,
+      sufficient: 1,
+      low: 1,
+      out: 1,
+    });
+  });
+
+  it("calculates add, reduce, and set stock updates", () => {
+    expect(calculateUpdatedQuantity(20, 15, "add")).toBe(35);
+    expect(calculateUpdatedQuantity(20, 8, "reduce")).toBe(12);
+    expect(calculateUpdatedQuantity(20, 50, "set")).toBe(50);
+  });
+
+  it("rejects duplicate names and negative numbers during validation", () => {
+    const errors = validateInventoryForm(
+      { name: "paracetamol 500 mg tablets", quantity: "-5", minimum: "10.5" },
+      SAMPLE_ITEMS,
+    );
+
+    expect(errors.name).toContain("already exists");
+    expect(errors.quantity).toContain("negative");
+    expect(errors.minimum).toContain("whole number");
+  });
+
+  it("allows saving the same name when editing an existing record", () => {
+    const errors = validateInventoryForm(
+      { name: "Paracetamol 500 mg Tablets", quantity: "180", minimum: "100" },
+      SAMPLE_ITEMS,
+      "supply-1",
+    );
+    expect(Object.keys(errors)).toHaveLength(0);
+  });
+
+  it("generates sequential item codes per category and pluralizes units", () => {
+    expect(generateNextItemCode(SAMPLE_ITEMS, "Medicine")).toBe("MED-002");
+    expect(generateNextItemCode(SAMPLE_ITEMS, "Vaccine")).toBe("VAC-004");
+    expect(generateNextItemCode(SAMPLE_ITEMS, "Medical Supply")).toBe("SUP-003");
+
+    expect(pluralizeUnit(1, "Box")).toBe("box");
+    expect(pluralizeUnit(4, "Box")).toBe("boxes");
+    expect(pluralizeUnit(2, "Vial")).toBe("vials");
+  });
+});

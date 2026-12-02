@@ -46,6 +46,31 @@ export function getElapsedSeconds(fromIso: string, toIso: string): number {
   return elapsed;
 }
 
+// Returns the most recent reading received from the simulated IoT sensor,
+// ignoring manual backup logs so offline connectivity checks remain honest.
+export function getLatestSensorReading(
+  records: TemperatureRecord[],
+): TemperatureRecord | undefined {
+  for (let i = records.length - 1; i >= 0; i--) {
+    if (records[i].source === "Simulated sensor") {
+      return records[i];
+    }
+  }
+  return undefined;
+}
+
+// Returns the most recent manual backup thermometer entry logged by staff.
+export function getLatestManualReading(
+  records: TemperatureRecord[],
+): TemperatureRecord | undefined {
+  for (let i = records.length - 1; i >= 0; i--) {
+    if (records[i].source === "Manual reading") {
+      return records[i];
+    }
+  }
+  return undefined;
+}
+
 // The last valid reading stays visible during an interruption for historical context,
 // but once elapsed time reaches the threshold it must not be treated as current.
 export function isReadingOutdated(

@@ -1,5 +1,6 @@
 export type PageId = "dashboard" | "temperature" | "inventory" | "alerts";
 export type TemperatureStatus = "within" | "below" | "above";
+export type TemperatureSource = "Simulated sensor" | "Manual reading";
 export type StockStatus = "sufficient" | "low" | "out";
 export type InventoryCategory = "Medicine" | "Vaccine" | "Medical Supply";
 export type InventorySortBy = "name-asc" | "name-desc" | "qty-asc" | "qty-desc";
@@ -7,6 +8,12 @@ export type SimulationMode = "normal" | "high" | "low";
 export type DateRangePreset = "today" | "24h" | "3d" | "7d" | "custom";
 export type BadgeTone = "success" | "warning" | "critical" | "info" | "offline";
 export type AlertFamily = "temperature" | "inventory" | "connectivity";
+
+export type StockMovementReason =
+  | "Restocked"
+  | "Dispensed"
+  | "Physical count adjustment"
+  | "Initial record";
 
 export type AlertType =
   | "temperature-high"
@@ -20,7 +27,8 @@ export interface TemperatureRecord {
   timestamp: string; // ISO-8601 in Philippine Standard Time (+08:00)
   temperature: number;
   status: TemperatureStatus;
-  source: "Simulated sensor" | "Manual demonstration";
+  source: TemperatureSource;
+  note?: string;
 }
 
 export interface InventoryItem {
@@ -32,6 +40,20 @@ export interface InventoryItem {
   quantity: number;
   minimumStock: number;
   updatedAt: string;
+}
+
+export interface StockMovementRecord {
+  id: string;
+  itemId: string;
+  itemCode: string;
+  itemName: string;
+  previousQuantity: number;
+  newQuantity: number;
+  change: number;
+  unit: string;
+  reason: StockMovementReason;
+  note?: string;
+  recordedAt: string;
 }
 
 export interface AlertRecord {
@@ -48,6 +70,7 @@ export interface AlertRecord {
   startedAt: string;
   resolvedAt: string | null;
   acknowledgedAt: string | null;
+  reviewNote?: string;
 }
 
 export interface InventoryFilters {
@@ -67,6 +90,7 @@ export interface TemperatureFilters {
 }
 
 export interface AlertFilters {
+  search: string;
   status: "all" | "active" | "resolved";
   type: "all" | AlertFamily;
 }
@@ -107,6 +131,7 @@ export interface AppData {
   simulation: SimulationSettings;
   temperatures: TemperatureRecord[];
   inventory: InventoryItem[];
+  stockMovements: StockMovementRecord[];
   alerts: AlertRecord[];
   nextAlertSeq: number;
   filters: {
@@ -124,6 +149,7 @@ export interface UndoSnapshot {
   disconnectedAt: string | null;
   temperatures: TemperatureRecord[];
   inventory: InventoryItem[];
+  stockMovements: StockMovementRecord[];
   alerts: AlertRecord[];
   nextAlertSeq: number;
 }
@@ -140,14 +166,22 @@ export type AppAction =
   | { type: "LOGOUT" }
   | { type: "NAVIGATE"; page: PageId }
   | { type: "SAVE_ITEM"; item: InventoryItem }
-  | { type: "UPDATE_QUANTITY"; id: string; quantity: number }
+  | { type: "DELETE_ITEM"; id: string }
+  | {
+      type: "UPDATE_QUANTITY";
+      id: string;
+      quantity: number;
+      reason: StockMovementReason;
+      note?: string;
+    }
   | { type: "APPLY_TEMPERATURE"; temperature: number; mode?: SimulationMode }
+  | { type: "RECORD_MANUAL_TEMPERATURE"; temperature: number; note?: string }
   | { type: "SIMULATION_TICK" }
   | { type: "SET_SIMULATION_RUNNING"; running: boolean }
   | { type: "SET_SIMULATION_SPEED"; intervalMs: number }
   | { type: "SET_CONNECTION"; online: boolean; jumpToOutdated?: boolean }
   | { type: "ADVANCE_TIME"; seconds: number }
-  | { type: "ACKNOWLEDGE_ALERT"; id: string }
+  | { type: "ACKNOWLEDGE_ALERT"; id: string; note?: string }
   | { type: "INVENTORY_SCENARIO"; itemId: string; scenario: "low" | "out" | "replenish" }
   | { type: "UPDATE_INVENTORY_FILTERS"; patch: Partial<InventoryFilters> }
   | { type: "ADD_RECENT_SEARCH"; term: string }

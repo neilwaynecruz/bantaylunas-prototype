@@ -1,4 +1,4 @@
-import { Activity, Clock3, Play, Thermometer, Wifi, WifiOff } from "lucide-react";
+import { Activity, ClipboardPlus, Clock3, Play, Thermometer, Wifi, WifiOff } from "lucide-react";
 import {
   CHART_TEMPERATURE_BOUNDS,
   OUTDATED_THRESHOLD_SECONDS,
@@ -7,6 +7,8 @@ import {
 } from "../constants/monitoring";
 import {
   getElapsedSeconds,
+  getLatestManualReading,
+  getLatestSensorReading,
   isReadingOutdated,
   TEMPERATURE_STATUS_LABELS,
 } from "../logic/temperature";
@@ -18,14 +20,30 @@ import { StatusBadge } from "./StatusBadge";
 interface StorageMonitorProps {
   data: AppData;
   onOpenHistory?: () => void;
+  onLogManualReading?: () => void;
 }
 
-export function StorageMonitor({ data, onOpenHistory }: StorageMonitorProps) {
-  const latest = data.temperatures[data.temperatures.length - 1];
-  const elapsedSeconds = latest ? getElapsedSeconds(latest.timestamp, data.currentDemoTime) : 0;
-  const isOutdated = isReadingOutdated(data.deviceOnline, latest?.timestamp, data.currentDemoTime);
+export function StorageMonitor({ data, onOpenHistory, onLogManualReading }: StorageMonitorProps) {
+  const latestSensor = getLatestSensorReading(data.temperatures);
+  const latestManual = getLatestManualReading(data.temperatures);
+  const elapsedSeconds = latestSensor
+    ? getElapsedSeconds(latestSensor.timestamp, data.currentDemoTime)
+    : 0;
+  const isOutdated = isReadingOutdated(
+    data.deviceOnline,
+    latestSensor?.timestamp,
+    data.currentDemoTime,
+  );
   const isUnavailable = !data.deviceOnline || isOutdated;
 
+  // Show a manual backup strip inside the offline view if staff logged a manual check
+  // after the last sensor reading arrived.
+  const hasRecentManualBackup = Boolean(
+    latestManual &&
+    (!latestSensor || Date.parse(latestManual.timestamp) > Date.parse(latestSensor.timestamp)),
+  );
+
+  const latest = latestSensor;
   const markerPosition = latest
     ? Math.min(96, Math.max(4, (latest.temperature / CHART_TEMPERATURE_BOUNDS.max) * 100))
     : 50;
@@ -90,10 +108,32 @@ export function StorageMonitor({ data, onOpenHistory }: StorageMonitorProps) {
             <h3>Do not use the last reading as the current temperature.</h3>
             <p>
               {latest
-                ? `Last recorded reading was ${latest.temperature.toFixed(1)}°C at ${formatDateTime(latest.timestamp)} (${formatElapsed(elapsedSeconds)}). `
+                ? `Last sensor reading was ${latest.temperature.toFixed(1)}°C at ${formatDateTime(latest.timestamp)} (${formatElapsed(elapsedSeconds)}). `
                 : ""}
               Use manual temperature logging temporarily until the device reconnects.
             </p>
+            {hasRecentManualBackup && latestManual && (
+              <div className="manual-backup-strip">
+                <StatusBadge tone={latestManual.status === "within" ? "info" : "critical"}>
+                  Manual backup: {latestManual.temperature.toFixed(1)}°C
+                </StatusBadge>
+                <span>
+                  Logged {formatDateTime(latestManual.timestamp)}
+                  {latestManual.note ? ` · ${latestManual.note}` : ""}
+                </span>
+              </div>
+            )}
+            {onLogManualReading && (
+              <div className="unavailable-reading__actions">
+                <button
+                  type="button"
+                  className="button button--secondary button--compact"
+                  onClick={onLogManualReading}
+                >
+                  <ClipboardPlus /> Log manual reading
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

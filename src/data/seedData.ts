@@ -7,7 +7,14 @@ import {
 import { buildStockAlertDescriptor } from "../logic/alerts";
 import { pluralizeUnit } from "../logic/inventory";
 import { getElapsedSeconds } from "../logic/temperature";
-import type { AlertRecord, AppData, InventoryItem, TemperatureRecord } from "../types";
+import type {
+  AlertRecord,
+  AppData,
+  InventoryItem,
+  StockMovementReason,
+  StockMovementRecord,
+  TemperatureRecord,
+} from "../types";
 import { toPhIso } from "../utils/formatters";
 import { createSeedInventory } from "./inventorySeed";
 import { createSeedTemperatures } from "./temperatureSeed";
@@ -184,6 +191,104 @@ function buildInitialAlerts(
   return { alerts, nextAlertSeq: seq };
 }
 
+interface SeedStockMovement {
+  code: string;
+  previousQuantity: number;
+  newQuantity: number;
+  reason: StockMovementReason;
+  note: string;
+  minutesAgo: number;
+}
+
+// Illustrative recent stock movements so staff can immediately preview the audit log.
+const INITIAL_STOCK_MOVEMENTS: SeedStockMovement[] = [
+  {
+    code: "MED-001",
+    previousQuantity: 380,
+    newQuantity: 480,
+    reason: "Restocked",
+    note: "Monthly municipal health office replenishment",
+    minutesAgo: 105,
+  },
+  {
+    code: "MED-006",
+    previousQuantity: 34,
+    newQuantity: 18,
+    reason: "Dispensed",
+    note: "Morning pediatric outpatient consultations",
+    minutesAgo: 90,
+  },
+  {
+    code: "MED-010",
+    previousQuantity: 12,
+    newQuantity: 0,
+    reason: "Dispensed",
+    note: "Issued last packs during barangay outreach",
+    minutesAgo: 82,
+  },
+  {
+    code: "VAC-001",
+    previousQuantity: 14,
+    newQuantity: 24,
+    reason: "Restocked",
+    note: "Routine EPI cold-chain delivery",
+    minutesAgo: 54,
+  },
+  {
+    code: "VAC-002",
+    previousQuantity: 54,
+    newQuantity: 48,
+    reason: "Dispensed",
+    note: "Scheduled infant immunization session",
+    minutesAgo: 52,
+  },
+  {
+    code: "VAC-003",
+    previousQuantity: 14,
+    newQuantity: 8,
+    reason: "Dispensed",
+    note: "Immunization clinic morning batch",
+    minutesAgo: 50,
+  },
+  {
+    code: "SUP-005",
+    previousQuantity: 6,
+    newQuantity: 4,
+    reason: "Physical count adjustment",
+    note: "Verified shelf count during shift endorsement",
+    minutesAgo: 26,
+  },
+];
+
+function buildInitialStockMovements(
+  inventory: InventoryItem[],
+  anchorEndMs: number,
+): StockMovementRecord[] {
+  const records: StockMovementRecord[] = [];
+
+  for (let i = 0; i < INITIAL_STOCK_MOVEMENTS.length; i++) {
+    const entry = INITIAL_STOCK_MOVEMENTS[i];
+    const item = inventory.find((supply) => supply.code === entry.code);
+    if (!item) continue;
+
+    records.push({
+      id: `mov-seed-${i + 1}`,
+      itemId: item.id,
+      itemCode: item.code,
+      itemName: item.name,
+      previousQuantity: entry.previousQuantity,
+      newQuantity: entry.newQuantity,
+      change: entry.newQuantity - entry.previousQuantity,
+      unit: item.unit,
+      reason: entry.reason,
+      note: entry.note,
+      recordedAt: toPhIso(anchorEndMs - entry.minutesAgo * 60_000),
+    });
+  }
+
+  return records;
+}
+
 export function createDefaultFilters(): AppData["filters"] {
   return {
     inventory: {
@@ -201,6 +306,7 @@ export function createDefaultFilters(): AppData["filters"] {
       sortOrder: "desc",
     },
     alerts: {
+      search: "",
       status: "all",
       type: "all",
     },
@@ -211,6 +317,7 @@ export function createSeedData(isAuthenticated = false): AppData {
   const anchorEndMs = getLiveAnchorEndMs();
   const temperatures = createSeedTemperatures(anchorEndMs);
   const inventory = createSeedInventory(anchorEndMs);
+  const stockMovements = buildInitialStockMovements(inventory, anchorEndMs);
   const { alerts, nextAlertSeq } = buildInitialAlerts(temperatures, inventory, anchorEndMs);
 
   return {
@@ -226,6 +333,7 @@ export function createSeedData(isAuthenticated = false): AppData {
     },
     temperatures,
     inventory,
+    stockMovements,
     alerts,
     nextAlertSeq,
     filters: createDefaultFilters(),

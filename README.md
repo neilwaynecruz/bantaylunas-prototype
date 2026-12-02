@@ -11,15 +11,21 @@
 
 **An IoT-Enabled Medicine and Vaccine Storage Monitoring and Inventory Management System for Community Health Centers**
 
-*Interactive Frontend Prototype — Version 1.4*
+*Interactive Frontend Prototype — Version 1.5*
 
 <p>
+  <a href="https://bantaylunas.vercel.app/" target="_blank" rel="noopener noreferrer">
+    <img src="https://img.shields.io/badge/Live_Demo-bantaylunas.vercel.app-153E39?style=for-the-badge&logo=vercel&logoColor=D6EDC8" alt="Live Demo on Vercel" />
+  </a>
   <img src="https://img.shields.io/badge/React-19-153E39?style=for-the-badge&logo=react&logoColor=D6EDC8" alt="React 19" />
   <img src="https://img.shields.io/badge/TypeScript-5.7-347C70?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript 5.7" />
   <img src="https://img.shields.io/badge/Vite-8-153E39?style=for-the-badge&logo=vite&logoColor=D6EDC8" alt="Vite 8" />
   <img src="https://img.shields.io/badge/Tailwind_CSS-v4-347C70?style=for-the-badge&logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4" />
-  <img src="https://img.shields.io/badge/Version-V1.4-216344?style=for-the-badge" alt="Version V1.4" />
+  <img src="https://img.shields.io/badge/Vitest-Tested-216344?style=for-the-badge&logo=vitest&logoColor=white" alt="Vitest Tested" />
+  <img src="https://img.shields.io/badge/Version-V1.5-216344?style=for-the-badge" alt="Version V1.5" />
 </p>
+
+**[Launch Live Interactive Prototype → https://bantaylunas.vercel.app/](https://bantaylunas.vercel.app/)**
 
 </div>
 
@@ -29,7 +35,7 @@
 
 **BantayLunas** (*"Safeguarding Medicines, Protecting Communities."*) is a community health center monitoring prototype designed to help barangay and rural health workers track **refrigerated storage temperature** (`Storage Unit 01`), maintain **medical supply stock levels**, and respond to **condition-based alerts** from a single, calm, easy-to-read workspace.
 
-Built around the **Care & Clarity** design system, this repository contains the high-fidelity interactive prototype (**V1.4**) created to demonstrate system workflows, data visualization, responsiveness, and usability prior to full production integration with **ESP32 + DS18B20**, **Laravel**, **MySQL**, and **Tailwind CSS**.
+Built around the **Care & Clarity** design system, this repository contains the high-fidelity interactive prototype (**V1.5**) created to demonstrate system workflows, data visualization, manual offline fallback logging, cold-chain exports, stock movement audit logs, responsiveness, and usability prior to full production integration with **ESP32 + DS18B20**, **Laravel**, **MySQL**, and **Tailwind CSS**.
 
 > [!IMPORTANT]
 > **Academic Prototype & Safety Notice**
@@ -59,7 +65,7 @@ npm run dev
 Open the local URL shown in your terminal (for example, `http://localhost:5173` or `http://localhost:8443`).
 
 ### Demo Sign-In Credentials
-Click **Fill demo credentials** on the Login page, or enter:
+Open [https://bantaylunas.vercel.app/](https://bantaylunas.vercel.app/) or your local dev URL, click **Auto-fill** on the Login page, or enter:
 
 | Field | Value |
 |---|---|
@@ -74,11 +80,11 @@ BantayLunas intentionally preserves a focused, five-page structure tailored for 
 
 | Page | Purpose |
 |---|---|
-| **1. Login** | Demonstration sign-in screen with input validation, show/hide password toggle, one-click demo fill, and safety disclaimer. |
-| **2. Monitoring Dashboard** | At-a-glance status of `Storage Unit 01`, latest reading, set limit indicator (`2°C–8°C`), device connection state, interactive summary shortcuts, recent temperature chart (`Last 24 hours` / `3 days` / `7 days`), supply overview, and active warnings. |
-| **3. Temperature History** | 7-day temperature exploration with date presets (`Today`, `Last 24 hours`, `Last 3 days`, `Last 7 days`, `Custom`), status filtering, interactive SVG chart with honest missing-data gaps, reading detail modal, sorting, and pagination. |
-| **4. Inventory Management** | Searchable, filterable, sortable, and paginated directory of 40 supplies with visual stock-level bars, recent search chips, detail view, Add/Edit forms with unsaved-changes protection, and a 3-mode stock adjustment modal (`Add`, `Reduce`, `Set`) with live preview. |
-| **5. Alerts** | Condition-based log of active and past resolved warnings across temperature, inventory, and device connection events—with deduplication, staff review (`Mark as reviewed`) distinct from issue resolution, and direct jump links to affected records. |
+| **1. Login** | Minimalist split-canvas sign-in screen with a live cold-chain preview strip, icon-anchored inputs, show/hide password toggle, one-click **Auto-fill**, and safety disclaimer. |
+| **2. Monitoring Dashboard** | At-a-glance status of `Storage Unit 01`, latest reading, set limit indicator (`2°C–8°C`), device connection state with inline **Log manual reading** fallback when offline, interactive summary shortcuts, recent temperature chart (`Last 24 hours` / `3 days` / `7 days`), supply overview, and active warnings. |
+| **3. Temperature History** | 7-day temperature exploration anchored dynamically to current Philippine Standard Time with date presets (`Today`, `Last 24 hours`, `Last 3 days`, `Last 7 days`, `Custom`), status filtering, **Log manual reading**, **Export CSV**, **Print log**, interactive SVG chart with honest missing-data gaps, reading detail modal, sorting, and pagination. |
+| **4. Inventory Management** | Searchable, filterable, sortable, and paginated directory of 40 supplies with visual stock-level bars, **Export CSV**, **Print**, recent search chips, detail view with **Recent stock movements** audit trail, Add/Edit forms, **Delete supply** with confirmation & Undo, and a 3-mode stock adjustment modal (`Add`, `Reduce`, `Set`) with movement reasons and notes. |
+| **5. Alerts** | Condition-based log of active and past resolved warnings across temperature, inventory, and device connection events—with keyword search, deduplication, staff review (`Mark as reviewed`) with optional **staff review notes**, and direct jump links to affected records. |
 
 ---
 
@@ -118,7 +124,7 @@ Accessible from the discreet **Presentation controls** button in the sidebar (or
 | Dataset | Initial Seed | Details |
 |---|---:|---|
 | **Medical Supplies** | **40 items** | 20 Medicines (`MED-001`–`MED-020`), 10 Vaccines (`VAC-001`–`VAC-010`), 10 Supplies (`SUP-001`–`SUP-010`) · 29 Sufficient, 8 Low, 3 Out |
-| **Temperature Readings** | **9,974 readings** | 7 days (`Jan 8–15, 2025`, Philippine Standard Time) at 60-second intervals · 7 thermal excursions · 4 genuine missing-data periods |
+| **Temperature Readings** | **9,974 readings** | Rolling 7-day window anchored dynamically to current Philippine Standard Time (60-second intervals) · 7 thermal excursions · 4 genuine missing-data periods |
 | **Alerts** | **28 records** | `ALT-001`–`ALT-028` · 11 active stock warnings + 17 resolved past alerts (7 temperature, 4 connection, 6 stock replenishments) |
 | **Monitored Units** | **1 unit** | `Storage Unit 01` · 1 simulated ESP32 + DS18B20 sensor · 1 demo account |
 
@@ -197,6 +203,7 @@ For complete technical details, see [docs/developer-guide-v1.4.md](docs/develope
 | `npm run dev` | Start the Vite development server with hot module reload |
 | `npm run build` | Build the optimized production bundle into `dist/` |
 | `npm run preview` | Preview the built production bundle locally |
+| `npm test` | Run automated Vitest unit tests for temperature, inventory, alert, and CSV export logic |
 | `npm run format` | Format source files using `oxfmt` |
 | `npx tsc --noEmit --ignoreDeprecations 5.0` | Run strict TypeScript type-checking |
 

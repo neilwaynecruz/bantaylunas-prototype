@@ -2,18 +2,22 @@ import {
   ArrowDownUp,
   Boxes,
   Clock3,
+  Download,
   Edit3,
   Eye,
   FilterX,
   PackageCheck,
   PackagePlus,
+  Printer,
   Search,
   SlidersHorizontal,
   Tag,
+  Trash2,
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { HelpTip } from "../components/HelpTip";
+import { DeleteSupplyModal } from "../components/inventory/DeleteSupplyModal";
 import { InventoryDetailModal } from "../components/inventory/InventoryDetailModal";
 import { StockQuantityModal } from "../components/inventory/StockQuantityModal";
 import { SupplyFormModal } from "../components/inventory/SupplyFormModal";
@@ -31,15 +35,18 @@ import {
 } from "../logic/inventory";
 import { useAppState } from "../state/AppState";
 import type { InventoryCategory, InventoryItem, InventorySortBy, StockStatus } from "../types";
+import { buildInventoryCsv, downloadCsvFile } from "../utils/export";
+import { formatDateTime, getPhDateKey } from "../utils/formatters";
 
 type InventoryModalState =
   | { mode: "add" }
   | { mode: "edit"; item: InventoryItem }
   | { mode: "quantity"; item: InventoryItem }
-  | { mode: "details"; item: InventoryItem };
+  | { mode: "details"; item: InventoryItem }
+  | { mode: "delete"; item: InventoryItem };
 
 export function InventoryPage() {
-  const { data, dispatch, dispatchWithUndo, navigateTo } = useAppState();
+  const { data, dispatch, dispatchWithUndo, notify, navigateTo } = useAppState();
   const { search, status, category, sortBy, recentSearches } = data.filters.inventory;
   const [page, setPage] = useState(1);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -95,10 +102,39 @@ export function InventoryPage() {
     updateFilters({ search: "", status: "all", category: "all", sortBy: "name-asc" });
   };
 
+  const handleExportCsv = () => {
+    if (filteredItems.length === 0) {
+      notify("No inventory records match the current filter to export.", "info");
+      return;
+    }
+    const csv = buildInventoryCsv(filteredItems);
+    const dateStamp = getPhDateKey(data.currentDemoTime);
+    downloadCsvFile(`bantaylunas-inventory-${dateStamp}.csv`, csv);
+    notify(`Exported ${filteredItems.length} inventory records to CSV.`);
+  };
+
+  const handlePrintInventory = () => {
+    window.print();
+  };
+
   const currentActiveAlerts = useMemo(() => getActiveAlerts(data), [data]);
 
   return (
     <div className="page-stack">
+      <div className="print-report-header">
+        <div>
+          <strong>BantayLunas — Medical Supply Inventory Report</strong>
+          <p>
+            Community Health Center · {filteredItems.length} supplies listed ({summary.low} low
+            stock, {summary.out} out of stock)
+          </p>
+        </div>
+        <div>
+          <span>Generated: {formatDateTime(data.currentDemoTime)} PHT</span>
+          <span>Illustrative prototype report</span>
+        </div>
+      </div>
+
       <header className="page-heading page-heading--action">
         <div>
           <p className="eyebrow">Community health center supply records</p>
@@ -108,13 +144,29 @@ export function InventoryPage() {
             medical supplies.
           </p>
         </div>
-        <button
-          type="button"
-          className="button button--primary"
-          onClick={() => setActiveModal({ mode: "add" })}
-        >
-          <PackagePlus /> Add medical supply
-        </button>
+        <div className="page-actions no-print">
+          <button
+            type="button"
+            className="button button--secondary button--compact"
+            onClick={handleExportCsv}
+          >
+            <Download /> Export CSV
+          </button>
+          <button
+            type="button"
+            className="button button--secondary button--compact"
+            onClick={handlePrintInventory}
+          >
+            <Printer /> Print
+          </button>
+          <button
+            type="button"
+            className="button button--primary"
+            onClick={() => setActiveModal({ mode: "add" })}
+          >
+            <PackagePlus /> Add medical supply
+          </button>
+        </div>
       </header>
 
       <div className="inventory-summary" role="group" aria-label="Quick stock status filters">
@@ -417,6 +469,15 @@ export function InventoryPage() {
                             >
                               <Edit3 />
                             </button>
+                            <button
+                              type="button"
+                              className="row-action-danger"
+                              onClick={() => setActiveModal({ mode: "delete", item })}
+                              aria-label={`Delete ${item.name}`}
+                              title="Delete record"
+                            >
+                              <Trash2 />
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -479,6 +540,14 @@ export function InventoryPage() {
                       <button type="button" onClick={() => setActiveModal({ mode: "edit", item })}>
                         <Edit3 /> Edit
                       </button>
+                      <button
+                        type="button"
+                        className="row-action-danger"
+                        onClick={() => setActiveModal({ mode: "delete", item })}
+                        aria-label={`Delete ${item.name}`}
+                      >
+                        <Trash2 />
+                      </button>
                     </div>
                   </article>
                 );
@@ -512,9 +581,13 @@ export function InventoryPage() {
           activeAlert={
             currentActiveAlerts.find((alert) => alert.relatedItemId === activeModal.item.id) ?? null
           }
+          movements={data.stockMovements.filter(
+            (movement) => movement.itemId === activeModal.item.id,
+          )}
           onClose={() => setActiveModal(null)}
           onUpdateQuantity={() => setActiveModal({ mode: "quantity", item: activeModal.item })}
           onEdit={() => setActiveModal({ mode: "edit", item: activeModal.item })}
+          onDelete={() => setActiveModal({ mode: "delete", item: activeModal.item })}
           onViewAlert={() => {
             setActiveModal(null);
             navigateTo("alerts", {
@@ -523,6 +596,22 @@ export function InventoryPage() {
               fromPage: "inventory",
               returnLabel: "Back to Inventory Management",
             });
+          }}
+        />
+      )}
+
+      {activeModal?.mode === "delete" && (
+        <DeleteSupplyModal
+          item={activeModal.item}
+          onClose={() => setActiveModal(null)}
+          onConfirmDelete={(id) => {
+            const removedName = activeModal.item.name;
+            dispatchWithUndo(
+              { type: "DELETE_ITEM", id },
+              `deletion of ${removedName}`,
+              `Deleted ${removedName} from inventory.`,
+            );
+            setActiveModal(null);
           }}
         />
       )}
@@ -548,11 +637,11 @@ export function InventoryPage() {
         <StockQuantityModal
           item={activeModal.item}
           onClose={() => setActiveModal(null)}
-          onConfirm={(id, nextQuantity) => {
+          onConfirm={(id, nextQuantity, reason, note) => {
             dispatchWithUndo(
-              { type: "UPDATE_QUANTITY", id, quantity: nextQuantity },
+              { type: "UPDATE_QUANTITY", id, quantity: nextQuantity, reason, note },
               `stock update on ${activeModal.item.name}`,
-              "Stock quantity updated successfully.",
+              `Stock updated (${reason}).`,
             );
             setActiveModal(null);
           }}
