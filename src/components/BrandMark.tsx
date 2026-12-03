@@ -2,6 +2,15 @@ export const TAGLINE = "Safeguarding Medicines, Protecting Communities.";
 
 type BrandVariant = "primary" | "sidebar" | "login-dark" | "login-mobile" | "topbar-compact";
 
+// compact and inverted are older shortcuts for the topbar-compact and sidebar variants.
+function resolveVariant(variant: BrandVariant, compact: boolean, inverted: boolean): BrandVariant {
+  if (variant !== "primary") return variant;
+  if (inverted) return "sidebar";
+  if (compact) return "topbar-compact";
+
+  return "primary";
+}
+
 export function BrandMark({
   variant = "primary",
   compact = false,
@@ -11,8 +20,7 @@ export function BrandMark({
   compact?: boolean;
   inverted?: boolean;
 }) {
-  const resolved: BrandVariant =
-    variant !== "primary" ? variant : inverted ? "sidebar" : compact ? "topbar-compact" : "primary";
+  const resolved = resolveVariant(variant, compact, inverted);
 
   if (resolved === "sidebar") {
     return (
