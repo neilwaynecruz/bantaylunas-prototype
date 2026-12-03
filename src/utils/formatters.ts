@@ -1,41 +1,49 @@
 const PH_TIMEZONE = "Asia/Manila";
 const PH_OFFSET_MS = 8 * 60 * 60_000;
 
+const timeFormat = new Intl.DateTimeFormat("en-PH", {
+  timeZone: PH_TIMEZONE,
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+const dateTimeFormat = new Intl.DateTimeFormat("en-PH", {
+  timeZone: PH_TIMEZONE,
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+const shortDateTimeFormat = new Intl.DateTimeFormat("en-PH", {
+  timeZone: PH_TIMEZONE,
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+const shortDateFormat = new Intl.DateTimeFormat("en-PH", {
+  timeZone: PH_TIMEZONE,
+  month: "short",
+  day: "numeric",
+});
+
 export function formatTime(iso: string): string {
-  return new Intl.DateTimeFormat("en-PH", {
-    timeZone: PH_TIMEZONE,
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(iso));
+  return timeFormat.format(new Date(iso));
 }
 
 export function formatDateTime(iso: string): string {
-  return new Intl.DateTimeFormat("en-PH", {
-    timeZone: PH_TIMEZONE,
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(iso));
+  return dateTimeFormat.format(new Date(iso));
 }
 
 export function formatShortDateTime(iso: string): string {
-  return new Intl.DateTimeFormat("en-PH", {
-    timeZone: PH_TIMEZONE,
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(iso));
+  return shortDateTimeFormat.format(new Date(iso));
 }
 
 export function formatShortDate(iso: string): string {
-  return new Intl.DateTimeFormat("en-PH", {
-    timeZone: PH_TIMEZONE,
-    month: "short",
-    day: "numeric",
-  }).format(new Date(iso));
+  return shortDateFormat.format(new Date(iso));
 }
 
 export function toPhIso(epochMs: number): string {
@@ -68,6 +76,7 @@ export function formatElapsed(seconds: number): string {
   return remainingMinutes > 0 ? `${hours} hr ${remainingMinutes} min ago` : `${hours} hr ago`;
 }
 
+// Only correct for timestamps already written in +08:00 form (see toPhIso).
 export function getPhDateKey(iso: string): string {
   return iso.slice(0, 10);
 }
