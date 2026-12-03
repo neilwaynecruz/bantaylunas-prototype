@@ -23,6 +23,7 @@ import {
   INVENTORY_UNITS,
   OUTDATED_THRESHOLD_SECONDS,
   SCENARIO_TARGET_CODE,
+  SIMULATION_INTERVAL_OPTIONS_MS,
 } from "../constants/monitoring";
 import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
 import {
@@ -389,9 +390,11 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
                 dispatch({ type: "SET_SIMULATION_SPEED", intervalMs: Number(event.target.value) })
               }
             >
-              <option value={3000}>1 simulated min every 3.0s</option>
-              <option value={1500}>1 simulated min every 1.5s</option>
-              <option value={5000}>1 simulated min every 5.0s</option>
+              {SIMULATION_INTERVAL_OPTIONS_MS.map((intervalMs) => (
+                <option key={intervalMs} value={intervalMs}>
+                  1 simulated min every {(intervalMs / 1000).toFixed(1)}s
+                </option>
+              ))}
             </select>
             <small>Actual sensor interval is 60 seconds; faster speed is for demos.</small>
           </div>

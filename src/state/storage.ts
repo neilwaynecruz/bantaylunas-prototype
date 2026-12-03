@@ -5,11 +5,21 @@
 import {
   DEFAULT_SIMULATION_INTERVAL_MS,
   DEMO_STORAGE_KEY,
+  INVENTORY_CATEGORIES,
+  SIMULATION_INTERVAL_OPTIONS_MS,
   STALE_DEMO_SESSION_MS,
 } from "../constants/monitoring";
 import { createDefaultFilters, createSeedData } from "../data/seedData";
+import { isValidQuantity } from "../logic/inventory";
 import { getTemperatureStatus, isValidTemperature } from "../logic/temperature";
-import type { AppData, TemperatureRecord } from "../types";
+import type {
+  AppData,
+  InventoryItem,
+  PageId,
+  SimulationMode,
+  SimulationSettings,
+  TemperatureRecord,
+} from "../types";
 
 type CompactTemperatureTuple = [
   timestamp: string,
@@ -22,6 +32,13 @@ type PersistedDemoState = Omit<AppData, "temperatures"> & {
   temperatures: CompactTemperatureTuple[];
 };
 
+const PAGE_IDS: readonly PageId[] = ["dashboard", "temperature", "inventory", "alerts"];
+const SIMULATION_MODES: readonly SimulationMode[] = ["normal", "high", "low"];
+
+function isOneOf<T>(value: unknown, options: readonly T[]): value is T {
+  return options.includes(value as T);
+}
+
 function isValidTemperatureTuple(tuple: unknown): tuple is CompactTemperatureTuple {
   return (
     Array.isArray(tuple) &&
@@ -32,84 +49,122 @@ function isValidTemperatureTuple(tuple: unknown): tuple is CompactTemperatureTup
   );
 }
 
+function isValidInventoryItem(item: unknown): item is InventoryItem {
+  if (typeof item !== "object" || item === null) return false;
+
+  const candidate = item as Record<string, unknown>;
+  return (
+    typeof candidate.id === "string" &&
+    typeof candidate.code === "string" &&
+    typeof candidate.name === "string" &&
+    typeof candidate.unit === "string" &&
+    typeof candidate.updatedAt === "string" &&
+    isOneOf(candidate.category, INVENTORY_CATEGORIES) &&
+    typeof candidate.quantity === "number" &&
+    isValidQuantity(candidate.quantity) &&
+    typeof candidate.minimumStock === "number" &&
+    isValidQuantity(candidate.minimumStock)
+  );
+}
+
+// A damaged entry must not become real data, e.g. a missing reading turning into a false
+// low-temperature alert, so it is dropped instead of repaired.
+function keepValidEntries<T>(
+  entries: unknown[],
+  isValid: (entry: unknown) => entry is T,
+  label: string,
+): T[] {
+  const validEntries = entries.filter(isValid);
+  if (validEntries.length < entries.length) {
+    console.warn(`Skipped ${entries.length - validEntries.length} invalid saved ${label}.`);
+  }
+  return validEntries;
+}
+
+function restoreSimulation(saved: Partial<SimulationSettings> | undefined): SimulationSettings {
+  return {
+    running: Boolean(saved?.running),
+    mode: isOneOf(saved?.mode, SIMULATION_MODES) ? saved.mode : "normal",
+    // An unexpected interval (e.g. 0) would make the simulation tick nonstop.
+    intervalMs: isOneOf(saved?.intervalMs, SIMULATION_INTERVAL_OPTIONS_MS)
+      ? saved.intervalMs
+      : DEFAULT_SIMULATION_INTERVAL_MS,
+  };
+}
+
+function toTemperatureRecord(tuple: CompactTemperatureTuple, index: number): TemperatureRecord {
+  return {
+    id: `temp-${index + 1}`,
+    timestamp: tuple[0],
+    temperature: tuple[1],
+    status: getTemperatureStatus(tuple[1]),
+    source: tuple[2] === 1 ? "Manual reading" : "Simulated sensor",
+    ...(tuple[3] ? { note: tuple[3] } : {}),
+  };
+}
+
+function isStaleDemoTime(savedTime: string): boolean {
+  const savedTimeMs = Date.parse(savedTime);
+  return (
+    !Number.isFinite(savedTimeMs) || Math.abs(Date.now() - savedTimeMs) > STALE_DEMO_SESSION_MS
+  );
+}
+
 export function loadPersistedDemoState(): AppData {
   try {
     const raw = localStorage.getItem(DEMO_STORAGE_KEY);
     if (!raw) return createSeedData();
 
-    const parsed = JSON.parse(raw) as Partial<PersistedDemoState>;
-    const isValidShape =
-      parsed &&
-      Array.isArray(parsed.inventory) &&
-      Array.isArray(parsed.temperatures) &&
-      Array.isArray(parsed.alerts) &&
-      parsed.temperatures.length > 0;
-
-    if (!isValidShape) return createSeedData();
-
-    // Refresh cached demonstration timelines that have aged past 12 hours so dates stay current.
-    const parsedTimeMs = parsed.currentDemoTime ? Date.parse(parsed.currentDemoTime) : Number.NaN;
+    const parsed = JSON.parse(raw) as Partial<PersistedDemoState> | null;
     if (
-      !Number.isFinite(parsedTimeMs) ||
-      Math.abs(Date.now() - parsedTimeMs) > STALE_DEMO_SESSION_MS
+      !parsed ||
+      !Array.isArray(parsed.inventory) ||
+      !Array.isArray(parsed.temperatures) ||
+      !Array.isArray(parsed.alerts) ||
+      parsed.temperatures.length === 0
     ) {
-      const fresh = createSeedData(Boolean(parsed.isAuthenticated));
-      return {
-        ...fresh,
-        page: parsed.page ?? "dashboard",
-        preferences: {
-          sidebarCollapsed: Boolean(parsed.preferences?.sidebarCollapsed),
-        },
-      };
+      return createSeedData();
     }
 
-    // A damaged entry must not become a real reading (and a false low-temperature alert).
-    const savedTuples = parsed.temperatures ?? [];
-    const validTuples = savedTuples.filter(isValidTemperatureTuple);
-    if (validTuples.length < savedTuples.length) {
-      console.warn(`Skipped ${savedTuples.length - validTuples.length} invalid saved readings.`);
+    const isAuthenticated = Boolean(parsed.isAuthenticated);
+    const page = isOneOf(parsed.page, PAGE_IDS) ? parsed.page : "dashboard";
+    const preferences = { sidebarCollapsed: Boolean(parsed.preferences?.sidebarCollapsed) };
+
+    // Timelines older than 12 hours are replaced so the demo dates stay current. Only the
+    // sign-in state, open page, and sidebar preference carry over.
+    const currentDemoTime = parsed.currentDemoTime ?? "";
+    if (isStaleDemoTime(currentDemoTime)) {
+      return { ...createSeedData(isAuthenticated), page, preferences };
     }
 
-    const temperatures: TemperatureRecord[] = validTuples.map((tuple, index) => ({
-      id: `temp-${index + 1}`,
-      timestamp: tuple[0],
-      temperature: tuple[1],
-      status: getTemperatureStatus(tuple[1]),
-      source: tuple[2] === 1 ? "Manual reading" : "Simulated sensor",
-      ...(tuple[3] ? { note: tuple[3] } : {}),
-    }));
+    const temperatures = keepValidEntries(
+      parsed.temperatures,
+      isValidTemperatureTuple,
+      "readings",
+    ).map(toTemperatureRecord);
+    if (temperatures.length === 0) return createSeedData(isAuthenticated);
 
-    const defaults = createDefaultFilters();
-    const savedFilters = parsed.filters;
-    const base = createSeedData(Boolean(parsed.isAuthenticated));
+    const inventory = keepValidEntries(parsed.inventory, isValidInventoryItem, "supply records");
+    const defaultFilters = createDefaultFilters();
 
     return {
-      ...base,
-      isAuthenticated: Boolean(parsed.isAuthenticated),
-      page: parsed.page ?? "dashboard",
+      isAuthenticated,
+      page,
       deviceOnline: parsed.deviceOnline ?? true,
-      currentDemoTime: parsed.currentDemoTime ?? base.currentDemoTime,
+      currentDemoTime,
       disconnectedAt: parsed.disconnectedAt ?? null,
-      inventory: parsed.inventory ?? base.inventory,
-      stockMovements: Array.isArray(parsed.stockMovements)
-        ? parsed.stockMovements
-        : base.stockMovements,
-      alerts: parsed.alerts ?? base.alerts,
+      simulation: restoreSimulation(parsed.simulation),
       temperatures,
-      simulation: parsed.simulation ?? {
-        running: false,
-        mode: "normal",
-        intervalMs: DEFAULT_SIMULATION_INTERVAL_MS,
-      },
-      nextAlertSeq: parsed.nextAlertSeq ?? (parsed.alerts?.length ?? 0) + 1,
+      inventory,
+      stockMovements: Array.isArray(parsed.stockMovements) ? parsed.stockMovements : [],
+      alerts: parsed.alerts,
+      nextAlertSeq: parsed.nextAlertSeq ?? parsed.alerts.length + 1,
       filters: {
-        inventory: { ...defaults.inventory, ...(savedFilters?.inventory ?? {}) },
-        temperature: { ...defaults.temperature, ...(savedFilters?.temperature ?? {}) },
-        alerts: { ...defaults.alerts, ...(savedFilters?.alerts ?? {}) },
+        inventory: { ...defaultFilters.inventory, ...parsed.filters?.inventory },
+        temperature: { ...defaultFilters.temperature, ...parsed.filters?.temperature },
+        alerts: { ...defaultFilters.alerts, ...parsed.filters?.alerts },
       },
-      preferences: {
-        sidebarCollapsed: Boolean(parsed.preferences?.sidebarCollapsed),
-      },
+      preferences,
     };
   } catch (error) {
     console.warn("BantayLunas demo storage could not be read; restoring initial dataset.", error);

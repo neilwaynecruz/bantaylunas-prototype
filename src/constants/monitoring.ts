@@ -18,6 +18,7 @@ export const CHART_TEMPERATURE_BOUNDS = {
 export const SENSOR_INTERVAL_SECONDS = 60;
 export const OUTDATED_THRESHOLD_SECONDS = 180;
 export const DEFAULT_SIMULATION_INTERVAL_MS = 3000;
+export const SIMULATION_INTERVAL_OPTIONS_MS: readonly number[] = [3000, 1500, 5000];
 
 export const PAGE_SIZES = {
   inventory: 10,

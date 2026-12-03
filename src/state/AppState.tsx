@@ -9,7 +9,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { OUTDATED_THRESHOLD_SECONDS, SENSOR_INTERVAL_SECONDS } from "../constants/monitoring";
+import {
+  OUTDATED_THRESHOLD_SECONDS,
+  SENSOR_INTERVAL_SECONDS,
+  SIMULATION_INTERVAL_OPTIONS_MS,
+} from "../constants/monitoring";
 import { createSeedData } from "../data/seedData";
 import { syncAlerts } from "../logic/alerts";
 import { isValidQuantity } from "../logic/inventory";
@@ -293,6 +297,7 @@ function appReducer(data: AppData, action: AppAction): AppData {
       };
 
     case "SET_SIMULATION_SPEED":
+      if (!SIMULATION_INTERVAL_OPTIONS_MS.includes(action.intervalMs)) return data;
       return {
         ...data,
         simulation: { ...data.simulation, intervalMs: action.intervalMs },

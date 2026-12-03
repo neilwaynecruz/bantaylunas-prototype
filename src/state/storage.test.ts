@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEMO_STORAGE_KEY } from "../constants/monitoring";
+import { DEFAULT_SIMULATION_INTERVAL_MS, DEMO_STORAGE_KEY } from "../constants/monitoring";
 import { createSeedData } from "../data/seedData";
 import { loadPersistedDemoState, savePersistedDemoState } from "./storage";
 
@@ -57,5 +57,37 @@ describe("demo data persistence", () => {
 
     expect(loaded.temperatures).toHaveLength(validCount);
     expect(loaded.temperatures.every((record) => Number.isFinite(record.temperature))).toBe(true);
+  });
+
+  it("skips damaged supply records", () => {
+    const store = stubLocalStorage();
+    const data = createSeedData(true);
+    savePersistedDemoState(data);
+
+    const saved = JSON.parse(store.get(DEMO_STORAGE_KEY) ?? "{}");
+    saved.inventory.push(null, { ...saved.inventory[0], id: "broken", quantity: -3 });
+    store.set(DEMO_STORAGE_KEY, JSON.stringify(saved));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(loadPersistedDemoState().inventory).toEqual(data.inventory);
+  });
+
+  it("falls back to safe values for an unknown page or simulation setting", () => {
+    const store = stubLocalStorage();
+    savePersistedDemoState(createSeedData(true));
+
+    const saved = JSON.parse(store.get(DEMO_STORAGE_KEY) ?? "{}");
+    saved.page = "settings";
+    saved.simulation = { running: true, mode: "extreme", intervalMs: 0 };
+    store.set(DEMO_STORAGE_KEY, JSON.stringify(saved));
+
+    const loaded = loadPersistedDemoState();
+
+    expect(loaded.page).toBe("dashboard");
+    expect(loaded.simulation).toEqual({
+      running: true,
+      mode: "normal",
+      intervalMs: DEFAULT_SIMULATION_INTERVAL_MS,
+    });
   });
 });
