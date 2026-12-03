@@ -7,6 +7,8 @@ import {
 } from "../constants/monitoring";
 import {
   getTemperatureStatus,
+  isTemperatureInputInRange,
+  isValidTemperature,
   roundTemperature,
   TEMPERATURE_STATUS_LABELS,
 } from "../logic/temperature";
@@ -26,10 +28,7 @@ export function ManualReadingModal({ deviceOnline, onClose, onConfirm }: ManualR
   const [error, setError] = useState<string | null>(null);
 
   const parsedTemp = temperatureInput.trim() === "" ? Number.NaN : Number(temperatureInput);
-  const isWithinInputRange =
-    Number.isFinite(parsedTemp) &&
-    parsedTemp >= MANUAL_TEMPERATURE_BOUNDS.min &&
-    parsedTemp <= MANUAL_TEMPERATURE_BOUNDS.max;
+  const isWithinInputRange = isTemperatureInputInRange(parsedTemp);
 
   const previewStatus = isWithinInputRange ? getTemperatureStatus(parsedTemp) : null;
   const previewTone = previewStatus === "within" ? "success" : "critical";
@@ -37,7 +36,7 @@ export function ManualReadingModal({ deviceOnline, onClose, onConfirm }: ManualR
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
 
-    if (!temperatureInput.trim() || !Number.isFinite(parsedTemp)) {
+    if (!isValidTemperature(parsedTemp)) {
       setError("Please enter a valid temperature reading in °C.");
       return;
     }

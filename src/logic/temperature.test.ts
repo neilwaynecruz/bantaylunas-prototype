@@ -9,6 +9,7 @@ import {
   getLatestSensorReading,
   getTemperatureStatus,
   isReadingOutdated,
+  isTemperatureInputInRange,
 } from "./temperature";
 
 function makeReading(
@@ -42,6 +43,14 @@ describe("temperature monitoring logic", () => {
     expect(isReadingOutdated(lastReading, "2026-12-03T10:03:00+08:00")).toBe(true);
     expect(isReadingOutdated(lastReading, "2026-12-03T10:05:00+08:00")).toBe(true);
     expect(isReadingOutdated(undefined, "2026-12-03T10:05:00+08:00")).toBe(true);
+  });
+
+  it("accepts typed temperatures only within the -10°C to 40°C input bounds", () => {
+    expect(isTemperatureInputInRange(-10)).toBe(true);
+    expect(isTemperatureInputInRange(40)).toBe(true);
+    expect(isTemperatureInputInRange(-10.1)).toBe(false);
+    expect(isTemperatureInputInRange(40.1)).toBe(false);
+    expect(isTemperatureInputInRange(Number.NaN)).toBe(false);
   });
 
   it("computes non-negative elapsed seconds between timestamps", () => {

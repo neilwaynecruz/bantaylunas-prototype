@@ -30,6 +30,7 @@ import {
   getStockBarPercent,
   getStockStatus,
   getStockStatusTone,
+  matchesSupplySearch,
   pluralizeUnit,
   STOCK_STATUS_LABELS,
 } from "../logic/inventory";
@@ -66,13 +67,8 @@ export function InventoryPage() {
   const summary = useMemo(() => getInventorySummary(data.inventory), [data.inventory]);
 
   const filteredItems = useMemo(() => {
-    const query = search.trim().toLowerCase();
     const matching = data.inventory.filter((item) => {
-      const matchesSearch =
-        !query ||
-        item.name.toLowerCase().includes(query) ||
-        item.code.toLowerCase().includes(query) ||
-        item.category.toLowerCase().includes(query);
+      const matchesSearch = matchesSupplySearch(item, search);
       const matchesStatus = status === "all" || getStockStatus(item) === status;
       const matchesCategory = category === "all" || item.category === category;
       return matchesSearch && matchesStatus && matchesCategory;

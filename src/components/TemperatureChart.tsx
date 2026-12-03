@@ -1,5 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { CHART_TEMPERATURE_BOUNDS, TEMPERATURE_LIMITS } from "../constants/monitoring";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  CHART_TEMPERATURE_BOUNDS,
+  STORAGE_UNIT_NAME,
+  TEMPERATURE_LIMITS,
+} from "../constants/monitoring";
 import { buildChartSeries, TEMPERATURE_STATUS_LABELS, type ChartGap } from "../logic/temperature";
 import type { TemperatureRecord } from "../types";
 import {
@@ -19,6 +23,43 @@ interface TemperatureChartProps {
 }
 
 const Y_TICKS = [0, 2, 5, 8, 11];
+
+const WIDE_PADDING = { left: 48, right: 54, top: 28, bottom: 44 };
+
+// maxPoints caps how many readings are drawn so the line stays readable.
+const CHART_LAYOUTS = {
+  narrow: {
+    width: 460,
+    height: 236,
+    padding: { left: 40, right: 44, top: 24, bottom: 38 },
+    maxPoints: 64,
+    tickCount: 3,
+    strokeWidth: 2.3,
+  },
+  compact: {
+    width: 780,
+    height: 268,
+    padding: WIDE_PADDING,
+    maxPoints: 96,
+    tickCount: 5,
+    strokeWidth: 2.3,
+  },
+  full: {
+    width: 780,
+    height: 320,
+    padding: WIDE_PADDING,
+    maxPoints: 160,
+    tickCount: 6,
+    strokeWidth: 2.6,
+  },
+};
+
+function getChartLayout(isNarrow: boolean, compact: boolean) {
+  if (isNarrow) return CHART_LAYOUTS.narrow;
+  if (compact) return CHART_LAYOUTS.compact;
+
+  return CHART_LAYOUTS.full;
+}
 
 function formatAxisTickLabel(iso: string, spanHours: number, isNarrow: boolean): string {
   if (spanHours > 36) return formatShortDate(iso);
@@ -59,6 +100,8 @@ export function TemperatureChart({
   knownGaps,
   onSelectRecord,
 }: TemperatureChartProps) {
+  const titleId = useId();
+  const descId = useId();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [containerWidth, setContainerWidth] = useState(780);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -79,14 +122,11 @@ export function TemperatureChart({
   }, []);
 
   const isNarrow = containerWidth < 520;
-  const chartWidth = isNarrow ? 460 : 780;
-  const padding = isNarrow
-    ? { left: 40, right: 44, top: 24, bottom: 38 }
-    : { left: 48, right: 54, top: 28, bottom: 44 };
+  const layout = getChartLayout(isNarrow, compact);
+  const { width: chartWidth, height, padding } = layout;
 
   const { segments, plotted, gaps, excursionMarkerIds, minMs, maxMs, spanHours } = useMemo(() => {
-    const maxPoints = isNarrow ? 64 : compact ? 96 : 160;
-    const series = buildChartSeries(records, maxPoints, {
+    const series = buildChartSeries(records, layout.maxPoints, {
       isStatusFiltered,
       originalGaps: knownGaps,
     });
@@ -105,7 +145,7 @@ export function TemperatureChart({
       maxMs: Math.max(lastMs, firstMs + 60_000),
       spanHours: hours,
     };
-  }, [records, compact, isNarrow, isStatusFiltered, knownGaps]);
+  }, [records, layout.maxPoints, isStatusFiltered, knownGaps]);
 
   if (plotted.length === 0) {
     return (
@@ -115,7 +155,6 @@ export function TemperatureChart({
     );
   }
 
-  const height = isNarrow ? 236 : compact ? 268 : 320;
   const plotWidth = chartWidth - padding.left - padding.right;
   const plotHeight = height - padding.top - padding.bottom;
   const { min: minY, max: maxY } = CHART_TEMPERATURE_BOUNDS;
@@ -139,7 +178,7 @@ export function TemperatureChart({
         .join(" "),
     );
 
-  const tickCount = isNarrow ? 3 : compact ? 5 : 6;
+  const { tickCount } = layout;
   const xTicks = Array.from({ length: tickCount }, (_, index) => {
     const ms = minMs + (index / Math.max(1, tickCount - 1)) * (maxMs - minMs);
     return {
@@ -207,10 +246,10 @@ export function TemperatureChart({
         <svg
           viewBox={`0 0 ${chartWidth} ${height}`}
           role="img"
-          aria-labelledby="chart-title chart-desc"
+          aria-labelledby={`${titleId} ${descId}`}
         >
-          <title id="chart-title">Storage Unit 01 temperature over time</title>
-          <desc id="chart-desc">
+          <title id={titleId}>{`${STORAGE_UNIT_NAME} temperature over time`}</title>
+          <desc id={descId}>
             Illustrative set limit is {TEMPERATURE_LIMITS.min} to {TEMPERATURE_LIMITS.max} degrees
             Celsius. {readingLabel}: {readingValue} degrees Celsius at {readingTime}.
             {gaps.length > 0
@@ -288,7 +327,7 @@ export function TemperatureChart({
               d={path}
               fill="none"
               stroke="#2A7A6E"
-              strokeWidth={compact || isNarrow ? "2.3" : "2.6"}
+              strokeWidth={layout.strokeWidth}
               strokeLinecap="round"
               strokeLinejoin="round"
             />
@@ -320,6 +359,9 @@ export function TemperatureChart({
             const isPeakExcursion = excursionMarkerIds.has(record.id);
             const isAbnormal = record.status !== "within";
             const showDot = isLatest || isPeakExcursion || isSelected || showIndividualDots;
+            const dot = showDot
+              ? getDotStyle({ isLatest, isPeakExcursion, isAbnormal, isSelected, offline })
+              : null;
 
             return (
               <g
@@ -354,26 +396,16 @@ export function TemperatureChart({
                   />
                 )}
 
-                {showDot &&
-                  (() => {
-                    const dot = getDotStyle({
-                      isLatest,
-                      isPeakExcursion,
-                      isAbnormal,
-                      isSelected,
-                      offline,
-                    });
-                    return (
-                      <circle
-                        cx={cx}
-                        cy={cy}
-                        r={dot.radius}
-                        fill={dot.fill}
-                        stroke={dot.stroke}
-                        strokeWidth="2"
-                      />
-                    );
-                  })()}
+                {dot && (
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={dot.radius}
+                    fill={dot.fill}
+                    stroke={dot.stroke}
+                    strokeWidth="2"
+                  />
+                )}
               </g>
             );
           })}

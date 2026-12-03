@@ -26,49 +26,50 @@ import { formatDateTime, formatElapsed } from "../utils/formatters";
 import { BrandMark } from "./BrandMark";
 import { DemoControls } from "./DemoControls";
 
-const NAV_ITEMS: Array<{
-  page: PageId;
-  label: string;
-  mobileLabel: string;
-  shortcut: string;
-  icon: typeof LayoutDashboard;
-}> = [
-  {
-    page: "dashboard",
-    label: "Monitoring Dashboard",
-    mobileLabel: "Dashboard",
-    shortcut: "Alt+1",
-    icon: LayoutDashboard,
-  },
-  {
-    page: "temperature",
-    label: "Temperature History",
-    mobileLabel: "Temperature",
-    shortcut: "Alt+2",
-    icon: Thermometer,
-  },
-  {
-    page: "inventory",
-    label: "Inventory Management",
-    mobileLabel: "Inventory",
-    shortcut: "Alt+3",
-    icon: Boxes,
-  },
-  {
-    page: "alerts",
-    label: "Alerts",
-    mobileLabel: "Alerts",
-    shortcut: "Alt+4",
-    icon: AlertTriangle,
-  },
-];
-
 const PAGE_TITLES: Record<PageId, string> = {
   dashboard: "Monitoring Dashboard",
   temperature: "Temperature History",
   inventory: "Inventory Management",
   alerts: "Alerts",
 };
+
+// shortcutKey is pressed together with Alt.
+const NAV_ITEMS: Array<{
+  page: PageId;
+  label: string;
+  mobileLabel: string;
+  shortcutKey: string;
+  icon: typeof LayoutDashboard;
+}> = [
+  {
+    page: "dashboard",
+    label: PAGE_TITLES.dashboard,
+    mobileLabel: "Dashboard",
+    shortcutKey: "1",
+    icon: LayoutDashboard,
+  },
+  {
+    page: "temperature",
+    label: PAGE_TITLES.temperature,
+    mobileLabel: "Temperature",
+    shortcutKey: "2",
+    icon: Thermometer,
+  },
+  {
+    page: "inventory",
+    label: PAGE_TITLES.inventory,
+    mobileLabel: "Inventory",
+    shortcutKey: "3",
+    icon: Boxes,
+  },
+  {
+    page: "alerts",
+    label: PAGE_TITLES.alerts,
+    mobileLabel: "Alerts",
+    shortcutKey: "4",
+    icon: AlertTriangle,
+  },
+];
 
 function getDeviceSubtitle(
   deviceOnline: boolean,
@@ -135,18 +136,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       if (!event.altKey || event.ctrlKey || event.metaKey) return;
 
       const key = event.key.toLowerCase();
-      if (key === "1") {
+      const navItem = NAV_ITEMS.find((item) => item.shortcutKey === key);
+      if (navItem) {
         event.preventDefault();
-        navigateTo("dashboard");
-      } else if (key === "2") {
-        event.preventDefault();
-        navigateTo("temperature");
-      } else if (key === "3") {
-        event.preventDefault();
-        navigateTo("inventory");
-      } else if (key === "4") {
-        event.preventDefault();
-        navigateTo("alerts");
+        navigateTo(navItem.page);
       } else if (key === "b") {
         event.preventDefault();
         dispatch({ type: "TOGGLE_SIDEBAR" });
@@ -216,7 +209,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </button>
             </div>
           )}
-          {NAV_ITEMS.map(({ page, label, shortcut, icon: Icon }) => (
+          {NAV_ITEMS.map(({ page, label, shortcutKey, icon: Icon }) => (
             <button
               key={page}
               className={`nav-item ${data.page === page ? "is-active" : ""}`}
@@ -227,7 +220,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   ? `${label}${page === "alerts" && alertCount > 0 ? ` (${alertCount} active)` : ""}`
                   : undefined
               }
-              title={isCollapsed ? `${label} (${shortcut})` : `${label} (${shortcut})`}
+              title={`${label} (Alt+${shortcutKey})`}
             >
               <Icon />
               {!isCollapsed && <span>{label}</span>}

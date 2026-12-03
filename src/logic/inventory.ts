@@ -65,6 +65,19 @@ export function getInventorySummary(items: InventoryItem[]): InventorySummary {
   };
 }
 
+// A blank query matches every item.
+export function matchesSupplySearch(
+  item: Pick<InventoryItem, "name" | "code" | "category">,
+  query: string,
+): boolean {
+  const normalizedQuery = query.trim().toLowerCase();
+  if (!normalizedQuery) return true;
+
+  return [item.name, item.code, item.category].some((field) =>
+    field.toLowerCase().includes(normalizedQuery),
+  );
+}
+
 // Number("") is 0, so a blank field has to be turned into NaN explicitly.
 export function parseQuantityInput(input: string): number {
   return input.trim() === "" ? Number.NaN : Number(input);

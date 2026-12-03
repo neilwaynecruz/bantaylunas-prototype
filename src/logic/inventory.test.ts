@@ -6,6 +6,7 @@ import {
   getInventorySummary,
   getStockStatus,
   getUnusedSupplyName,
+  matchesSupplySearch,
   parseQuantityInput,
   pluralizeUnit,
   previewQuantityUpdate,
@@ -118,6 +119,16 @@ describe("inventory management logic", () => {
     expect(pluralizeUnit(1, "Box")).toBe("box");
     expect(pluralizeUnit(4, "Box")).toBe("boxes");
     expect(pluralizeUnit(2, "Vial")).toBe("vials");
+  });
+
+  it("matches supply searches on name, code, or category, ignoring case and spaces", () => {
+    const item = { name: "Paracetamol 500mg", code: "MED-001", category: "Medicine" as const };
+
+    expect(matchesSupplySearch(item, "")).toBe(true);
+    expect(matchesSupplySearch(item, "  PARA ")).toBe(true);
+    expect(matchesSupplySearch(item, "med-0")).toBe(true);
+    expect(matchesSupplySearch(item, "medicine")).toBe(true);
+    expect(matchesSupplySearch(item, "vaccine")).toBe(false);
   });
 
   it("suggests a supply name that is not already taken", () => {

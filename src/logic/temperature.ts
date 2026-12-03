@@ -1,4 +1,8 @@
-import { OUTDATED_THRESHOLD_SECONDS, TEMPERATURE_LIMITS } from "../constants/monitoring";
+import {
+  MANUAL_TEMPERATURE_BOUNDS,
+  OUTDATED_THRESHOLD_SECONDS,
+  TEMPERATURE_LIMITS,
+} from "../constants/monitoring";
 import type { TemperatureRecord, TemperatureSource, TemperatureStatus } from "../types";
 
 export interface TemperatureStats {
@@ -33,6 +37,15 @@ export const TEMPERATURE_STATUS_LABELS: Record<TemperatureStatus, string> = {
 
 export function isValidTemperature(value: number): boolean {
   return Number.isFinite(value);
+}
+
+// Typed readings outside these bounds are almost certainly typing mistakes.
+export function isTemperatureInputInRange(value: number): boolean {
+  return (
+    isValidTemperature(value) &&
+    value >= MANUAL_TEMPERATURE_BOUNDS.min &&
+    value <= MANUAL_TEMPERATURE_BOUNDS.max
+  );
 }
 
 // Readings are stored and displayed with one decimal place.

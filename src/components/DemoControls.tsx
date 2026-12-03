@@ -21,6 +21,7 @@ import { useMemo, useRef, useState, type FormEvent } from "react";
 import {
   INVENTORY_CATEGORIES,
   INVENTORY_UNITS,
+  MANUAL_TEMPERATURE_BOUNDS,
   OUTDATED_THRESHOLD_SECONDS,
   SCENARIO_TARGET_CODE,
   SIMULATION_INTERVAL_OPTIONS_MS,
@@ -33,6 +34,7 @@ import {
   getStockStatus,
   getStockStatusTone,
   getUnusedSupplyName,
+  matchesSupplySearch,
   parseQuantityInput,
   pluralizeUnit,
   previewQuantityUpdate,
@@ -47,13 +49,59 @@ import {
   getLatestSensorReading,
   getTemperatureStatus,
   isReadingOutdated,
+  isTemperatureInputInRange,
   roundTemperature,
   TEMPERATURE_STATUS_LABELS,
 } from "../logic/temperature";
 import { useAppState } from "../state/AppState";
-import type { DateRangePreset, InventoryCategory, InventoryItem, SimulationMode } from "../types";
+import type {
+  DateRangePreset,
+  InventoryCategory,
+  InventoryItem,
+  SimulationMode,
+  TemperatureStatus,
+} from "../types";
 import { formatDateTime, formatElapsed } from "../utils/formatters";
 import { StatusBadge } from "./StatusBadge";
+
+// After a custom value, the live simulation keeps drifting in the same direction.
+const SIMULATION_MODE_FOR_STATUS: Record<TemperatureStatus, SimulationMode> = {
+  above: "high",
+  below: "low",
+  within: "normal",
+};
+
+const TEMPERATURE_PRESETS: Array<{
+  label: string;
+  temperature: number;
+  mode: SimulationMode;
+  message: string;
+}> = [
+  {
+    label: "High",
+    temperature: 9.2,
+    mode: "high",
+    message: "Applied high temperature (9.2°C) — alert active.",
+  },
+  {
+    label: "Low",
+    temperature: 1.4,
+    mode: "low",
+    message: "Applied low temperature (1.4°C) — alert active.",
+  },
+  {
+    label: "Recovery",
+    temperature: 5.1,
+    mode: "normal",
+    message: "Temperature returned to 5.1°C — issue resolved.",
+  },
+];
+
+const ADJUST_MODE_OPTIONS: Array<{ mode: QuantityUpdateMode; label: string }> = [
+  { mode: "add", label: "Add" },
+  { mode: "reduce", label: "Reduce" },
+  { mode: "set", label: "Set" },
+];
 
 function getSimulationStatusLabel(isRunning: boolean, hasStartedOnce: boolean): string {
   if (isRunning) return "Running (accelerated)";
@@ -98,17 +146,10 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
     [data.inventory],
   );
 
-  const filteredSupplies = useMemo(() => {
-    const query = supplySearch.trim().toLowerCase();
-    if (!query) return sortedInventory;
-
-    return sortedInventory.filter(
-      (item) =>
-        item.name.toLowerCase().includes(query) ||
-        item.code.toLowerCase().includes(query) ||
-        item.category.toLowerCase().includes(query),
-    );
-  }, [sortedInventory, supplySearch]);
+  const filteredSupplies = useMemo(
+    () => sortedInventory.filter((item) => matchesSupplySearch(item, supplySearch)),
+    [sortedInventory, supplySearch],
+  );
 
   const selectedItem =
     data.inventory.find((item) => item.id === selectedItemId) ??
@@ -124,8 +165,7 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
 
   // Custom temperature preview
   const parsedCustomTemp = customTempInput.trim() === "" ? Number.NaN : Number(customTempInput);
-  const isCustomTempValid =
-    Number.isFinite(parsedCustomTemp) && parsedCustomTemp >= -10 && parsedCustomTemp <= 40;
+  const isCustomTempValid = isTemperatureInputInRange(parsedCustomTemp);
   const customTempStatus = isCustomTempValid ? getTemperatureStatus(parsedCustomTemp) : null;
 
   const parsedAdjust = parseQuantityInput(adjustAmount);
@@ -172,21 +212,39 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
       return;
     }
     if (!isCustomTempValid) {
-      setCustomTempError("Enter a temperature between -10°C and 40°C.");
+      setCustomTempError(
+        `Enter a temperature between ${MANUAL_TEMPERATURE_BOUNDS.min}°C and ${MANUAL_TEMPERATURE_BOUNDS.max}°C.`,
+      );
       return;
     }
 
     setCustomTempError(null);
     const rounded = roundTemperature(parsedCustomTemp);
     const status = getTemperatureStatus(rounded);
-    const nextMode: SimulationMode =
-      status === "above" ? "high" : status === "below" ? "low" : "normal";
 
     applyTemperature(
       rounded,
-      nextMode,
+      SIMULATION_MODE_FOR_STATUS[status],
       `Recorded ${rounded.toFixed(1)}°C (${TEMPERATURE_STATUS_LABELS[status]}).`,
     );
+  };
+
+  const handleApplyNormalTemperature = () => {
+    if (data.deviceOnline) {
+      dispatch({ type: "APPLY_TEMPERATURE", temperature: NORMAL_DEMO_TEMPERATURE, mode: "normal" });
+    } else {
+      // Reconnecting already records a normal reading.
+      dispatch({ type: "SET_CONNECTION", online: true });
+    }
+    notify(`Applied normal temperature (${NORMAL_DEMO_TEMPERATURE}°C).`);
+  };
+
+  const handleSupplySearchChange = (nextQuery: string) => {
+    setSupplySearch(nextQuery);
+    if (!nextQuery.trim()) return;
+
+    const firstMatch = sortedInventory.find((item) => matchesSupplySearch(item, nextQuery));
+    if (firstMatch) setSelectedItemId(firstMatch.id);
   };
 
   const handleSelectSupply = (nextId: string) => {
@@ -291,6 +349,18 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
     });
     notify(`${createdItem.name} (${createdItem.code}) added to inventory.`);
     onClose();
+  };
+
+  const handleReset = () => {
+    dispatch({ type: "RESET" });
+    setHasStartedOnce(false);
+    setConfirmReset(false);
+    setSupplySearch("");
+    setAdjustError(null);
+    setCustomTempError(null);
+    setShowAddForm(false);
+    navigateTo("dashboard");
+    notify("Demo data restored to its starting state.");
   };
 
   const fillSampleNewSupply = () => {
@@ -403,49 +473,19 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
             <Thermometer /> Temperature scenarios
           </h3>
           <div className="demo-options demo-options--split">
-            <button
-              type="button"
-              onClick={() => {
-                if (!data.deviceOnline) dispatch({ type: "SET_CONNECTION", online: true });
-                else {
-                  dispatch({
-                    type: "APPLY_TEMPERATURE",
-                    temperature: NORMAL_DEMO_TEMPERATURE,
-                    mode: "normal",
-                  });
-                }
-                notify(`Applied normal temperature (${NORMAL_DEMO_TEMPERATURE}°C).`);
-              }}
-            >
+            <button type="button" onClick={handleApplyNormalTemperature}>
               Normal · {NORMAL_DEMO_TEMPERATURE}°C
             </button>
-            <button
-              type="button"
-              disabled={!data.deviceOnline}
-              onClick={() =>
-                applyTemperature(9.2, "high", "Applied high temperature (9.2°C) — alert active.")
-              }
-            >
-              High · 9.2°C
-            </button>
-            <button
-              type="button"
-              disabled={!data.deviceOnline}
-              onClick={() =>
-                applyTemperature(1.4, "low", "Applied low temperature (1.4°C) — alert active.")
-              }
-            >
-              Low · 1.4°C
-            </button>
-            <button
-              type="button"
-              disabled={!data.deviceOnline}
-              onClick={() =>
-                applyTemperature(5.1, "normal", "Temperature returned to 5.1°C — issue resolved.")
-              }
-            >
-              Recovery · 5.1°C
-            </button>
+            {TEMPERATURE_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                disabled={!data.deviceOnline}
+                onClick={() => applyTemperature(preset.temperature, preset.mode, preset.message)}
+              >
+                {preset.label} · {preset.temperature}°C
+              </button>
+            ))}
           </div>
 
           <form className="demo-subcard" onSubmit={handleApplyCustomTemperature} noValidate>
@@ -462,8 +502,8 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
                 id="demo-custom-temp"
                 type="number"
                 step="0.1"
-                min="-10"
-                max="40"
+                min={MANUAL_TEMPERATURE_BOUNDS.min}
+                max={MANUAL_TEMPERATURE_BOUNDS.max}
                 disabled={!data.deviceOnline}
                 value={customTempInput}
                 onChange={(event) => {
@@ -505,20 +545,7 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
                 aria-label="Search medical supplies for demo"
                 placeholder="Search any medical supply or ID..."
                 value={supplySearch}
-                onChange={(event) => {
-                  const nextQuery = event.target.value;
-                  setSupplySearch(nextQuery);
-                  const lowered = nextQuery.trim().toLowerCase();
-                  if (lowered) {
-                    const firstMatch = sortedInventory.find(
-                      (item) =>
-                        item.name.toLowerCase().includes(lowered) ||
-                        item.code.toLowerCase().includes(lowered) ||
-                        item.category.toLowerCase().includes(lowered),
-                    );
-                    if (firstMatch) setSelectedItemId(firstMatch.id);
-                  }
-                }}
+                onChange={(event) => handleSupplySearchChange(event.target.value)}
               />
             </div>
 
@@ -584,22 +611,16 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
                   role="group"
                   aria-label="Custom stock mode"
                 >
-                  {(
-                    [
-                      ["add", "Add"],
-                      ["reduce", "Reduce"],
-                      ["set", "Set"],
-                    ] as Array<[QuantityUpdateMode, string]>
-                  ).map(([modeKey, label]) => (
+                  {ADJUST_MODE_OPTIONS.map(({ mode, label }) => (
                     <button
-                      key={modeKey}
+                      key={mode}
                       type="button"
-                      className={adjustMode === modeKey ? "is-active" : ""}
-                      aria-pressed={adjustMode === modeKey}
+                      className={adjustMode === mode ? "is-active" : ""}
+                      aria-pressed={adjustMode === mode}
                       onClick={() => {
-                        setAdjustMode(modeKey);
+                        setAdjustMode(mode);
                         setAdjustError(null);
-                        setAdjustAmount(modeKey === "set" ? String(selectedItem.quantity) : "10");
+                        setAdjustAmount(mode === "set" ? String(selectedItem.quantity) : "10");
                       }}
                     >
                       {label}
@@ -863,21 +884,7 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
                 >
                   Cancel
                 </button>
-                <button
-                  type="button"
-                  className="button button--danger"
-                  onClick={() => {
-                    dispatch({ type: "RESET" });
-                    setHasStartedOnce(false);
-                    setConfirmReset(false);
-                    setSupplySearch("");
-                    setAdjustError(null);
-                    setCustomTempError(null);
-                    setShowAddForm(false);
-                    navigateTo("dashboard");
-                    notify("Demo data restored to its starting state.");
-                  }}
-                >
+                <button type="button" className="button button--danger" onClick={handleReset}>
                   Reset demo
                 </button>
               </div>
