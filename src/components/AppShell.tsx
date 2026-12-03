@@ -71,16 +71,15 @@ const PAGE_TITLES: Record<PageId, string> = {
 };
 
 function getDeviceSubtitle(
-  isOnlineAndCurrent: boolean,
+  deviceOnline: boolean,
+  isOutdated: boolean,
   isSimulationRunning: boolean,
   elapsedSeconds: number,
 ): string {
-  if (!isOnlineAndCurrent) {
-    return `Reading outdated (${formatElapsed(elapsedSeconds)})`;
-  }
-  if (isSimulationRunning) {
-    return "Live demo simulation active";
-  }
+  if (isOutdated) return `Reading outdated (${formatElapsed(elapsedSeconds)})`;
+  // A recent disconnection is not an outdated reading yet.
+  if (!deviceOnline) return `Last reading ${formatElapsed(elapsedSeconds)}`;
+  if (isSimulationRunning) return "Live demo simulation active";
 
   return elapsedSeconds === 0 ? "Updated just now" : `Updated ${formatElapsed(elapsedSeconds)}`;
 }
@@ -104,6 +103,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     : 0;
   const isOutdated = isReadingOutdated(latestSensor?.timestamp, data.currentDemoTime);
   const isOnlineAndCurrent = data.deviceOnline && !isOutdated;
+  const deviceLabel = isOnlineAndCurrent ? "Simulated sensor online" : "Simulated sensor offline";
+  const deviceSubtitle = getDeviceSubtitle(
+    data.deviceOnline,
+    isOutdated,
+    data.simulation.running,
+    elapsedSeconds,
+  );
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -233,23 +239,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="sidebar__bottom">
-          <div
-            className="device-card"
-            title={
-              isOnlineAndCurrent
-                ? `Simulated sensor online · ${getDeviceSubtitle(true, data.simulation.running, elapsedSeconds)}`
-                : `Simulated sensor offline · Reading outdated`
-            }
-          >
+          <div className="device-card" title={`${deviceLabel} · ${deviceSubtitle}`}>
             <span className={`device-dot ${isOnlineAndCurrent ? "" : "is-offline"}`} />
             {!isCollapsed && (
               <div>
-                <strong>
-                  {isOnlineAndCurrent ? "Simulated sensor online" : "Simulated sensor offline"}
-                </strong>
-                <span>
-                  {getDeviceSubtitle(isOnlineAndCurrent, data.simulation.running, elapsedSeconds)}
-                </span>
+                <strong>{deviceLabel}</strong>
+                <span>{deviceSubtitle}</span>
               </div>
             )}
             {!isCollapsed && (data.deviceOnline ? <Wifi /> : <WifiOff />)}

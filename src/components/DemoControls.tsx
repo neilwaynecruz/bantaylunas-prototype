@@ -32,6 +32,7 @@ import {
   getMovementReasonForMode,
   getStockStatus,
   getStockStatusTone,
+  getUnusedSupplyName,
   parseQuantityInput,
   pluralizeUnit,
   previewQuantityUpdate,
@@ -293,11 +294,7 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
   };
 
   const fillSampleNewSupply = () => {
-    const baseName = "Dextrose 5% IV Fluid";
-    const exists = data.inventory.some(
-      (item) => item.name.toLowerCase() === baseName.toLowerCase(),
-    );
-    setNewName(exists ? `${baseName} (${data.inventory.length - 39})` : baseName);
+    setNewName(getUnusedSupplyName("Dextrose 5% IV Fluid", data.inventory));
     setNewCategory("Medical Supply");
     setNewUnit("Bottle");
     setNewQuantity("40");

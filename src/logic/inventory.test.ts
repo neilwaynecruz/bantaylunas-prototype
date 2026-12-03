@@ -5,6 +5,7 @@ import {
   generateNextItemCode,
   getInventorySummary,
   getStockStatus,
+  getUnusedSupplyName,
   parseQuantityInput,
   pluralizeUnit,
   previewQuantityUpdate,
@@ -117,5 +118,15 @@ describe("inventory management logic", () => {
     expect(pluralizeUnit(1, "Box")).toBe("box");
     expect(pluralizeUnit(4, "Box")).toBe("boxes");
     expect(pluralizeUnit(2, "Vial")).toBe("vials");
+  });
+
+  it("suggests a supply name that is not already taken", () => {
+    const base = "Dextrose 5% IV Fluid";
+
+    expect(getUnusedSupplyName(base, [])).toBe(base);
+    expect(getUnusedSupplyName(base, [{ name: "dextrose 5% iv fluid" }])).toBe(`${base} (2)`);
+    expect(getUnusedSupplyName(base, [{ name: base }, { name: `${base} (2)` }])).toBe(
+      `${base} (3)`,
+    );
   });
 });

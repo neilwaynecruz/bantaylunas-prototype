@@ -154,6 +154,19 @@ export function validateInventoryForm(
   return errors;
 }
 
+// Adds " (2)", " (3)", ... so a reused name never trips the duplicate-name check.
+export function getUnusedSupplyName(
+  baseName: string,
+  items: Pick<InventoryItem, "name">[],
+): string {
+  const usedNames = new Set(items.map((item) => item.name.toLowerCase()));
+  let candidate = baseName;
+  for (let suffix = 2; usedNames.has(candidate.toLowerCase()); suffix++) {
+    candidate = `${baseName} (${suffix})`;
+  }
+  return candidate;
+}
+
 export function generateNextItemCode(items: InventoryItem[], category: InventoryCategory): string {
   const prefix = getCategoryPrefix(category);
   let highestNumber = 0;
