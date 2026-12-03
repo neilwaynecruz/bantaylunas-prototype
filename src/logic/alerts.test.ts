@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createDefaultFilters } from "../data/seedData";
+import { createDefaultFilters, createSeedData } from "../data/seedData";
 import type { AppData, InventoryItem, TemperatureRecord } from "../types";
 import { evaluateActiveAlerts, getActiveAlerts, getResolvedAlerts, syncAlerts } from "./alerts";
 import { getTemperatureStatus } from "./temperature";
@@ -132,5 +132,75 @@ describe("alert engine and safety rules", () => {
     const afterDelete = syncAlerts({ ...withAlert, inventory: [] }, "2026-12-03T10:01:00+08:00");
     expect(getActiveAlerts(afterDelete)).toHaveLength(0);
     expect(getResolvedAlerts(afterDelete)).toHaveLength(1);
+  });
+
+  it("keeps a high-temperature alert active while monitoring is lost", () => {
+    const highReading: TemperatureRecord = {
+      id: "temp-1",
+      timestamp: "2026-12-03T10:00:00+08:00",
+      temperature: 9.2,
+      status: "above",
+      source: "Simulated sensor",
+    };
+    const withWarning = syncAlerts(
+      buildTestState({ temperatures: [highReading] }),
+      "2026-12-03T10:00:00+08:00",
+    );
+
+    const justDisconnected = syncAlerts(
+      { ...withWarning, deviceOnline: false, disconnectedAt: "2026-12-03T10:00:00+08:00" },
+      "2026-12-03T10:00:00+08:00",
+    );
+    expect(getActiveAlerts(justDisconnected).map((alert) => alert.type)).toEqual([
+      "temperature-high",
+    ]);
+
+    const outdated = syncAlerts(
+      { ...justDisconnected, currentDemoTime: "2026-12-03T10:04:00+08:00" },
+      "2026-12-03T10:04:00+08:00",
+    );
+    expect(getActiveAlerts(outdated).map((alert) => alert.type)).toEqual([
+      "temperature-high",
+      "reading-outdated",
+    ]);
+
+    const reconnected = syncAlerts(
+      {
+        ...outdated,
+        deviceOnline: true,
+        disconnectedAt: null,
+        currentDemoTime: "2026-12-03T10:05:00+08:00",
+        temperatures: [
+          highReading,
+          {
+            id: "temp-2",
+            timestamp: "2026-12-03T10:05:00+08:00",
+            temperature: 5.2,
+            status: "within",
+            source: "Simulated sensor",
+          },
+        ],
+      },
+      "2026-12-03T10:05:00+08:00",
+    );
+    expect(getActiveAlerts(reconnected)).toHaveLength(0);
+    expect(getResolvedAlerts(reconnected)).toHaveLength(2);
+  });
+
+  it("raises the outdated alert when an online sensor stops sending readings", () => {
+    const silentSensor = buildTestState({ currentDemoTime: "2026-12-03T10:03:00+08:00" });
+
+    expect(evaluateActiveAlerts(silentSensor).map((alert) => alert.type)).toEqual([
+      "reading-outdated",
+    ]);
+  });
+
+  it("starts fresh demo data without a false outdated alert", () => {
+    const seed = createSeedData(true);
+    const types = evaluateActiveAlerts(seed).map((alert) => alert.type);
+
+    expect(types).not.toContain("reading-outdated");
+    expect(types).not.toContain("temperature-high");
+    expect(types).not.toContain("temperature-low");
   });
 });

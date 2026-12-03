@@ -149,19 +149,16 @@ export function evaluateActiveAlerts(data: AppData): AlertDescriptor[] {
   const latestSensor = getLatestSensorReading(data.temperatures);
   const isSensorOutdated = isReadingOutdated(latestSensor?.timestamp, data.currentDemoTime);
 
-  // Use the latest reading for temperature warnings when either the sensor is active
-  // OR staff logged a manual backup reading during an outage.
-  if (
-    latestReading &&
-    ((data.deviceOnline && !isSensorOutdated) || latestReading.source === "Manual reading")
-  ) {
+  // The latest reading (sensor or manual) decides temperature warnings even when it is
+  // outdated: losing monitoring is not evidence that the temperature returned to normal.
+  if (latestReading) {
     const temperatureAlert = buildTemperatureAlertDescriptor(latestReading);
     if (temperatureAlert) expected.push(temperatureAlert);
   }
 
-  // Connectivity alerts always inspect the last sensor reading so manual backups
-  // do not falsely make an offline sensor appear online.
-  if (!data.deviceOnline && isSensorOutdated) {
+  // Based on the last sensor reading only, so a manual backup entry never hides an outage.
+  // A device marked online that has stopped sending readings is also an outage.
+  if (isSensorOutdated) {
     expected.push(buildOutdatedAlertDescriptor(latestSensor, data.currentDemoTime));
   }
 
