@@ -55,11 +55,7 @@ export function TemperatureHistoryPage() {
     preset === "custom" && startDate && endDate && startDate > endDate,
   );
   const latestSensor = getLatestSensorReading(data.temperatures);
-  const isOutdated = isReadingOutdated(
-    data.deviceOnline,
-    latestSensor?.timestamp,
-    data.currentDemoTime,
-  );
+  const isOutdated = isReadingOutdated(latestSensor?.timestamp, data.currentDemoTime);
   const isUnavailable = !data.deviceOnline || isOutdated;
 
   const dateFiltered = useMemo(() => {

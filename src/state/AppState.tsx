@@ -13,7 +13,7 @@ import { OUTDATED_THRESHOLD_SECONDS, SENSOR_INTERVAL_SECONDS } from "../constant
 import { createSeedData } from "../data/seedData";
 import { syncAlerts } from "../logic/alerts";
 import { computeNextSimulatedTemperature, getScenarioStockQuantity } from "../logic/simulation";
-import { getTemperatureStatus } from "../logic/temperature";
+import { getTemperatureStatus, isValidTemperature } from "../logic/temperature";
 import type {
   AppAction,
   AppData,
@@ -183,7 +183,7 @@ function appReducer(data: AppData, action: AppAction): AppData {
     }
 
     case "APPLY_TEMPERATURE": {
-      if (!data.deviceOnline) return data;
+      if (!data.deviceOnline || !isValidTemperature(action.temperature)) return data;
 
       const eventTime = addSecondsPh(data.currentDemoTime, SENSOR_INTERVAL_SECONDS);
       const record = createTemperatureRecord(
@@ -204,6 +204,8 @@ function appReducer(data: AppData, action: AppAction): AppData {
     }
 
     case "RECORD_MANUAL_TEMPERATURE": {
+      if (!isValidTemperature(action.temperature)) return data;
+
       // Advance by 15 seconds so the manual log sits cleanly in chronological order
       // without changing deviceOnline status when the sensor is offline.
       const eventTime = addSecondsPh(data.currentDemoTime, 15);

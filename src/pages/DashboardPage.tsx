@@ -92,11 +92,7 @@ export function DashboardPage() {
   );
 
   const latestSensor = getLatestSensorReading(data.temperatures);
-  const isOutdated = isReadingOutdated(
-    data.deviceOnline,
-    latestSensor?.timestamp,
-    data.currentDemoTime,
-  );
+  const isOutdated = isReadingOutdated(latestSensor?.timestamp, data.currentDemoTime);
   const isTemperatureUnavailable = !data.deviceOnline || isOutdated;
 
   const temperatureShortcutSubtitle = isTemperatureUnavailable

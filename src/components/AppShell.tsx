@@ -19,7 +19,7 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { APP_VERSION, DEMO_ACCOUNT } from "../constants/monitoring";
 import { getActiveAlerts } from "../logic/alerts";
-import { getElapsedSeconds, isReadingOutdated } from "../logic/temperature";
+import { getElapsedSeconds, getLatestSensorReading, isReadingOutdated } from "../logic/temperature";
 import { useAppState } from "../state/AppState";
 import type { PageId } from "../types";
 import { formatDateTime, formatElapsed } from "../utils/formatters";
@@ -98,9 +98,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const isCollapsed = data.preferences.sidebarCollapsed;
   const alertCount = getActiveAlerts(data).length;
-  const latest = data.temperatures[data.temperatures.length - 1];
-  const elapsedSeconds = latest ? getElapsedSeconds(latest.timestamp, data.currentDemoTime) : 0;
-  const isOutdated = isReadingOutdated(data.deviceOnline, latest?.timestamp, data.currentDemoTime);
+  const latestSensor = getLatestSensorReading(data.temperatures);
+  const elapsedSeconds = latestSensor
+    ? getElapsedSeconds(latestSensor.timestamp, data.currentDemoTime)
+    : 0;
+  const isOutdated = isReadingOutdated(latestSensor?.timestamp, data.currentDemoTime);
   const isOnlineAndCurrent = data.deviceOnline && !isOutdated;
 
   useEffect(() => {

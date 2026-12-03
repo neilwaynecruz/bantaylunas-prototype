@@ -38,6 +38,7 @@ import {
 import { getScenarioStockQuantity } from "../logic/simulation";
 import {
   getElapsedSeconds,
+  getLatestSensorReading,
   getTemperatureStatus,
   isReadingOutdated,
   TEMPERATURE_STATUS_LABELS,
@@ -108,15 +109,11 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
     data.inventory[0] ??
     null;
 
-  const latestReading = data.temperatures[data.temperatures.length - 1];
-  const elapsedSeconds = latestReading
-    ? getElapsedSeconds(latestReading.timestamp, data.currentDemoTime)
+  const latestSensor = getLatestSensorReading(data.temperatures);
+  const elapsedSeconds = latestSensor
+    ? getElapsedSeconds(latestSensor.timestamp, data.currentDemoTime)
     : 0;
-  const isOutdated = isReadingOutdated(
-    data.deviceOnline,
-    latestReading?.timestamp,
-    data.currentDemoTime,
-  );
+  const isOutdated = isReadingOutdated(latestSensor?.timestamp, data.currentDemoTime);
 
   // Custom temperature preview
   const parsedCustomTemp = customTempInput.trim() === "" ? Number.NaN : Number(customTempInput);
@@ -721,7 +718,7 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
           </div>
           {!data.deviceOnline && (
             <small>
-              Last valid reading was {formatElapsed(elapsedSeconds)} (
+              Last sensor reading was {formatElapsed(elapsedSeconds)} (
               {isOutdated ? "outdated" : "still within 3-minute limit"}).
             </small>
           )}

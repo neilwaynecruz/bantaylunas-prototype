@@ -38,10 +38,10 @@ describe("temperature monitoring logic", () => {
   it("marks readings outdated once elapsed time reaches 3 minutes (180 seconds)", () => {
     const lastReading = "2026-12-03T10:00:00+08:00";
 
-    expect(isReadingOutdated(true, lastReading, "2026-12-03T10:02:59+08:00")).toBe(false);
-    expect(isReadingOutdated(true, lastReading, "2026-12-03T10:03:00+08:00")).toBe(true);
-    expect(isReadingOutdated(false, lastReading, "2026-12-03T10:05:00+08:00")).toBe(true);
-    expect(isReadingOutdated(true, undefined, "2026-12-03T10:05:00+08:00")).toBe(true);
+    expect(isReadingOutdated(lastReading, "2026-12-03T10:02:59+08:00")).toBe(false);
+    expect(isReadingOutdated(lastReading, "2026-12-03T10:03:00+08:00")).toBe(true);
+    expect(isReadingOutdated(lastReading, "2026-12-03T10:05:00+08:00")).toBe(true);
+    expect(isReadingOutdated(undefined, "2026-12-03T10:05:00+08:00")).toBe(true);
   });
 
   it("computes non-negative elapsed seconds between timestamps", () => {
@@ -76,6 +76,18 @@ describe("temperature monitoring logic", () => {
     expect(stats.avg).toBe(5.9);
     expect(stats.outOfRangeReadings).toBe(3);
     expect(stats.outOfRangeEvents).toBe(2);
+  });
+
+  it("counts an excursion seen again after a monitoring gap as a new event", () => {
+    const records = [
+      makeReading("t-1", "2026-12-03T10:00:00+08:00", 9.0),
+      makeReading("t-2", "2026-12-03T10:30:00+08:00", 9.1),
+      makeReading("t-3", "2026-12-03T10:31:00+08:00", 5.0),
+    ];
+
+    const stats = computeTemperatureStats(records);
+    expect(stats.outOfRangeEvents).toBe(2);
+    expect(stats.gapCount).toBe(1);
   });
 
   it("separates latest sensor readings from manual backup logs", () => {

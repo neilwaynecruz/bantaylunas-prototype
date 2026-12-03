@@ -8,7 +8,7 @@ import {
   STALE_DEMO_SESSION_MS,
 } from "../constants/monitoring";
 import { createDefaultFilters, createSeedData } from "../data/seedData";
-import { getTemperatureStatus } from "../logic/temperature";
+import { getTemperatureStatus, isValidTemperature } from "../logic/temperature";
 import type { AppData, TemperatureRecord } from "../types";
 
 type CompactTemperatureTuple = [
@@ -21,6 +21,16 @@ type CompactTemperatureTuple = [
 type PersistedDemoState = Omit<AppData, "temperatures"> & {
   temperatures: CompactTemperatureTuple[];
 };
+
+function isValidTemperatureTuple(tuple: unknown): tuple is CompactTemperatureTuple {
+  return (
+    Array.isArray(tuple) &&
+    typeof tuple[0] === "string" &&
+    Number.isFinite(Date.parse(tuple[0])) &&
+    typeof tuple[1] === "number" &&
+    isValidTemperature(tuple[1])
+  );
+}
 
 export function loadPersistedDemoState(): AppData {
   try {
@@ -53,7 +63,14 @@ export function loadPersistedDemoState(): AppData {
       };
     }
 
-    const temperatures: TemperatureRecord[] = (parsed.temperatures ?? []).map((tuple, index) => ({
+    // A damaged entry must not become a real reading (and a false low-temperature alert).
+    const savedTuples = parsed.temperatures ?? [];
+    const validTuples = savedTuples.filter(isValidTemperatureTuple);
+    if (validTuples.length < savedTuples.length) {
+      console.warn(`Skipped ${savedTuples.length - validTuples.length} invalid saved readings.`);
+    }
+
+    const temperatures: TemperatureRecord[] = validTuples.map((tuple, index) => ({
       id: `temp-${index + 1}`,
       timestamp: tuple[0],
       temperature: tuple[1],

@@ -83,11 +83,7 @@ export function evaluateActiveAlerts(data: AppData): AlertDescriptor[] {
   const expected: AlertDescriptor[] = [];
   const latestAny = data.temperatures[data.temperatures.length - 1];
   const latestSensor = getLatestSensorReading(data.temperatures);
-  const sensorOutdated = isReadingOutdated(
-    data.deviceOnline,
-    latestSensor?.timestamp,
-    data.currentDemoTime,
-  );
+  const sensorOutdated = isReadingOutdated(latestSensor?.timestamp, data.currentDemoTime);
 
   // Use the latest reading for temperature warnings when either the sensor is active
   // OR staff logged a manual backup reading during an outage.

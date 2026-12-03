@@ -29,11 +29,7 @@ export function StorageMonitor({ data, onOpenHistory, onLogManualReading }: Stor
   const elapsedSeconds = latestSensor
     ? getElapsedSeconds(latestSensor.timestamp, data.currentDemoTime)
     : 0;
-  const isOutdated = isReadingOutdated(
-    data.deviceOnline,
-    latestSensor?.timestamp,
-    data.currentDemoTime,
-  );
+  const isOutdated = isReadingOutdated(latestSensor?.timestamp, data.currentDemoTime);
   const isUnavailable = !data.deviceOnline || isOutdated;
 
   // Show a manual backup strip inside the offline view if staff logged a manual check
