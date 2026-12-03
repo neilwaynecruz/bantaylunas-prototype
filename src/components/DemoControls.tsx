@@ -39,12 +39,13 @@ import {
   validateQuantityUpdate,
   type QuantityUpdateMode,
 } from "../logic/inventory";
-import { getScenarioStockQuantity } from "../logic/simulation";
+import { getScenarioStockQuantity, NORMAL_DEMO_TEMPERATURE } from "../logic/simulation";
 import {
   getElapsedSeconds,
   getLatestSensorReading,
   getTemperatureStatus,
   isReadingOutdated,
+  roundTemperature,
   TEMPERATURE_STATUS_LABELS,
 } from "../logic/temperature";
 import { useAppState } from "../state/AppState";
@@ -174,7 +175,7 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
     }
 
     setCustomTempError(null);
-    const rounded = Math.round(parsedCustomTemp * 10) / 10;
+    const rounded = roundTemperature(parsedCustomTemp);
     const status = getTemperatureStatus(rounded);
     const nextMode: SimulationMode =
       status === "above" ? "high" : status === "below" ? "low" : "normal";
@@ -406,11 +407,17 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
               type="button"
               onClick={() => {
                 if (!data.deviceOnline) dispatch({ type: "SET_CONNECTION", online: true });
-                else dispatch({ type: "APPLY_TEMPERATURE", temperature: 5.2, mode: "normal" });
-                notify("Applied normal temperature (5.2°C).");
+                else {
+                  dispatch({
+                    type: "APPLY_TEMPERATURE",
+                    temperature: NORMAL_DEMO_TEMPERATURE,
+                    mode: "normal",
+                  });
+                }
+                notify(`Applied normal temperature (${NORMAL_DEMO_TEMPERATURE}°C).`);
               }}
             >
-              Normal · 5.2°C
+              Normal · {NORMAL_DEMO_TEMPERATURE}°C
             </button>
             <button
               type="button"

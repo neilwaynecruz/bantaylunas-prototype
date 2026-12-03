@@ -35,6 +35,11 @@ export function isValidTemperature(value: number): boolean {
   return Number.isFinite(value);
 }
 
+// Readings are stored and displayed with one decimal place.
+export function roundTemperature(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
 // Callers must reject invalid values before creating a reading. The fallback only
 // stops an unexpected NaN from ever being shown as "within range".
 export function getTemperatureStatus(

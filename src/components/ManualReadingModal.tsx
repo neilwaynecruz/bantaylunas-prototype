@@ -5,7 +5,11 @@ import {
   STORAGE_UNIT_NAME,
   TEMPERATURE_LIMITS,
 } from "../constants/monitoring";
-import { getTemperatureStatus, TEMPERATURE_STATUS_LABELS } from "../logic/temperature";
+import {
+  getTemperatureStatus,
+  roundTemperature,
+  TEMPERATURE_STATUS_LABELS,
+} from "../logic/temperature";
 import { Modal } from "./Modal";
 import { StatusBadge } from "./StatusBadge";
 
@@ -45,7 +49,7 @@ export function ManualReadingModal({ deviceOnline, onClose, onConfirm }: ManualR
       return;
     }
 
-    onConfirm(Math.round(parsedTemp * 10) / 10, note.trim() || undefined);
+    onConfirm(roundTemperature(parsedTemp), note.trim() || undefined);
   };
 
   return (

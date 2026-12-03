@@ -13,8 +13,12 @@ import { OUTDATED_THRESHOLD_SECONDS, SENSOR_INTERVAL_SECONDS } from "../constant
 import { createSeedData } from "../data/seedData";
 import { syncAlerts } from "../logic/alerts";
 import { isValidQuantity } from "../logic/inventory";
-import { computeNextSimulatedTemperature, getScenarioStockQuantity } from "../logic/simulation";
-import { getTemperatureStatus, isValidTemperature } from "../logic/temperature";
+import {
+  computeNextSimulatedTemperature,
+  getScenarioStockQuantity,
+  NORMAL_DEMO_TEMPERATURE,
+} from "../logic/simulation";
+import { getTemperatureStatus, isValidTemperature, roundTemperature } from "../logic/temperature";
 import type {
   AppAction,
   AppData,
@@ -39,7 +43,7 @@ function createTemperatureRecord(
   source: TemperatureSource = "Simulated sensor",
   note?: string,
 ): TemperatureRecord {
-  const rounded = Math.round(temperature * 10) / 10;
+  const rounded = roundTemperature(temperature);
   const trimmedNote = note?.trim();
 
   return {
@@ -62,8 +66,10 @@ function createStockMovement(
 ): StockMovementRecord {
   const trimmedNote = note?.trim();
 
+  // No randomness, so the reducer stays pure. Every stock action moves the demo clock
+  // forward, so one item never gets two movements with the same timestamp.
   return {
-    id: `mov-${Date.parse(recordedAt)}-${Math.random().toString(36).slice(2, 6)}`,
+    id: `mov-${item.id}-${Date.parse(recordedAt)}`,
     itemId: item.id,
     itemCode: item.code,
     itemName: item.name,
@@ -241,7 +247,7 @@ function appReducer(data: AppData, action: AppAction): AppData {
       }
 
       const previousTemperature =
-        data.temperatures[data.temperatures.length - 1]?.temperature ?? 5.2;
+        data.temperatures[data.temperatures.length - 1]?.temperature ?? NORMAL_DEMO_TEMPERATURE;
       const nextTemperature = computeNextSimulatedTemperature(
         previousTemperature,
         data.simulation.mode,
@@ -281,7 +287,11 @@ function appReducer(data: AppData, action: AppAction): AppData {
         if (data.deviceOnline) return data;
 
         const reconnectTime = addSecondsPh(data.currentDemoTime, SENSOR_INTERVAL_SECONDS);
-        const record = createTemperatureRecord(data.temperatures.length, reconnectTime, 5.2);
+        const record = createTemperatureRecord(
+          data.temperatures.length,
+          reconnectTime,
+          NORMAL_DEMO_TEMPERATURE,
+        );
 
         return syncAlerts(
           {

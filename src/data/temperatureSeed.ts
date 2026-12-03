@@ -1,4 +1,5 @@
-import { getTemperatureStatus } from "../logic/temperature";
+import { NORMAL_DEMO_TEMPERATURE } from "../logic/simulation";
+import { getTemperatureStatus, roundTemperature } from "../logic/temperature";
 import type { TemperatureRecord } from "../types";
 import { toPhIso } from "../utils/formatters";
 
@@ -75,10 +76,10 @@ export function createSeedTemperatures(anchorEndMs: number): TemperatureRecord[]
     }
 
     if (minute === totalMinutes) {
-      temperature = 5.2;
+      temperature = NORMAL_DEMO_TEMPERATURE;
     }
 
-    const rounded = Math.round(temperature * 10) / 10;
+    const rounded = roundTemperature(temperature);
     records.push({
       id: `temp-${sequence++}`,
       timestamp: toPhIso(timestampMs),
