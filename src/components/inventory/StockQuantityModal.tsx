@@ -2,10 +2,15 @@ import { useState, type FormEvent } from "react";
 import { STOCK_MOVEMENT_REASONS } from "../../constants/monitoring";
 import {
   calculateUpdatedQuantity,
+  getMovementReasonForMode,
   getStockStatus,
   getStockStatusTone,
+  isValidQuantity,
+  parseQuantityInput,
   pluralizeUnit,
+  previewQuantityUpdate,
   STOCK_STATUS_LABELS,
+  validateQuantityUpdate,
   type QuantityUpdateMode,
 } from "../../logic/inventory";
 import type { InventoryItem, StockMovementReason } from "../../types";
@@ -23,13 +28,6 @@ const MODE_OPTIONS: Array<{ key: QuantityUpdateMode; label: string }> = [
   { key: "reduce", label: "Reduce stock" },
   { key: "set", label: "Set quantity" },
 ];
-
-function getDefaultReasonForMode(mode: QuantityUpdateMode): StockMovementReason {
-  if (mode === "add") return "Restocked";
-  if (mode === "reduce") return "Dispensed";
-
-  return "Physical count adjustment";
-}
 
 function getAmountLabel(mode: QuantityUpdateMode, unitPlural: string): string {
   if (mode === "add") return `Quantity to add (${unitPlural})`;
@@ -60,21 +58,17 @@ export function StockQuantityModal({ item, onClose, onConfirm }: StockQuantityMo
   const [hasEdited, setHasEdited] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const parsedAmount = amountInput.trim() === "" ? Number.NaN : Number(amountInput);
-  const isValidWholeNumber = Number.isInteger(parsedAmount) && parsedAmount >= 0;
-
-  const resultingQuantity = isValidWholeNumber
-    ? calculateUpdatedQuantity(item.quantity, parsedAmount, mode)
-    : null;
-
-  const isResultValid = resultingQuantity !== null && resultingQuantity >= 0;
-  const previewStatus = isResultValid
-    ? getStockStatus({ quantity: resultingQuantity, minimumStock: item.minimumStock })
-    : null;
+  const parsedAmount = parseQuantityInput(amountInput);
+  const isValidAmount = isValidQuantity(parsedAmount);
+  const resultingQuantity = previewQuantityUpdate(item.quantity, parsedAmount, mode);
+  const previewStatus =
+    resultingQuantity !== null
+      ? getStockStatus({ quantity: resultingQuantity, minimumStock: item.minimumStock })
+      : null;
 
   const handleModeChange = (nextMode: QuantityUpdateMode) => {
     setMode(nextMode);
-    setReason(getDefaultReasonForMode(nextMode));
+    setReason(getMovementReasonForMode(nextMode));
     setHasEdited(true);
     setError(null);
     setAmountInput(nextMode === "set" ? String(item.quantity) : "10");
@@ -83,29 +77,14 @@ export function StockQuantityModal({ item, onClose, onConfirm }: StockQuantityMo
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
 
-    if (!amountInput.trim() || !isValidWholeNumber) {
-      setError("Please enter a valid quantity.");
+    const quantityError = validateQuantityUpdate(item.quantity, parsedAmount, mode);
+    if (quantityError) {
+      setError(quantityError);
       return;
     }
 
-    if ((mode === "add" || mode === "reduce") && parsedAmount === 0) {
-      setError("Please enter an amount greater than zero.");
-      return;
-    }
-
-    if (!isResultValid || resultingQuantity === null) {
-      setError(
-        `Available stock cannot be negative. Maximum reducible quantity is ${item.quantity}.`,
-      );
-      return;
-    }
-
-    if (resultingQuantity === item.quantity) {
-      setError("Stock quantity is already at this value.");
-      return;
-    }
-
-    onConfirm(item.id, resultingQuantity, reason, note.trim() || undefined);
+    const newQuantity = calculateUpdatedQuantity(item.quantity, parsedAmount, mode);
+    onConfirm(item.id, newQuantity, reason, note.trim() || undefined);
   };
 
   const pluralUnits = pluralizeUnit(2, item.unit);
@@ -210,14 +189,12 @@ export function StockQuantityModal({ item, onClose, onConfirm }: StockQuantityMo
             <div>
               <span>Adjustment</span>
               <strong className="number">
-                {isValidWholeNumber
-                  ? formatAdjustmentSummary(mode, parsedAmount, item.quantity)
-                  : "—"}
+                {isValidAmount ? formatAdjustmentSummary(mode, parsedAmount, item.quantity) : "—"}
               </strong>
             </div>
             <div>
               <span>Resulting stock</span>
-              {isResultValid && resultingQuantity !== null ? (
+              {resultingQuantity !== null ? (
                 <div className="qty-preview__result">
                   <strong className="number">
                     {resultingQuantity} {pluralizeUnit(resultingQuantity, item.unit)}

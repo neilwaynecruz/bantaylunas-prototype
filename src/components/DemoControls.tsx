@@ -28,11 +28,15 @@ import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
 import {
   calculateUpdatedQuantity,
   generateNextItemCode,
+  getMovementReasonForMode,
   getStockStatus,
   getStockStatusTone,
+  parseQuantityInput,
   pluralizeUnit,
+  previewQuantityUpdate,
   STOCK_STATUS_LABELS,
   validateInventoryForm,
+  validateQuantityUpdate,
   type QuantityUpdateMode,
 } from "../logic/inventory";
 import { getScenarioStockQuantity } from "../logic/simulation";
@@ -121,16 +125,12 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
     Number.isFinite(parsedCustomTemp) && parsedCustomTemp >= -10 && parsedCustomTemp <= 40;
   const customTempStatus = isCustomTempValid ? getTemperatureStatus(parsedCustomTemp) : null;
 
-  // Custom stock adjustment preview
-  const parsedAdjust = adjustAmount.trim() === "" ? Number.NaN : Number(adjustAmount);
-  const isAdjustWholeNumber = Number.isInteger(parsedAdjust) && parsedAdjust >= 0;
-  const previewQuantity =
-    selectedItem && isAdjustWholeNumber
-      ? calculateUpdatedQuantity(selectedItem.quantity, parsedAdjust, adjustMode)
-      : null;
-  const isPreviewValid = previewQuantity !== null && previewQuantity >= 0;
+  const parsedAdjust = parseQuantityInput(adjustAmount);
+  const previewQuantity = selectedItem
+    ? previewQuantityUpdate(selectedItem.quantity, parsedAdjust, adjustMode)
+    : null;
   const previewStockStatus =
-    selectedItem && isPreviewValid
+    selectedItem && previewQuantity !== null
       ? getStockStatus({ quantity: previewQuantity, minimumStock: selectedItem.minimumStock })
       : null;
 
@@ -236,39 +236,25 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
     event.preventDefault();
     if (!selectedItem) return;
 
-    if (!adjustAmount.trim() || !isAdjustWholeNumber) {
-      setAdjustError("Enter a whole number of 0 or more.");
-      return;
-    }
-    if ((adjustMode === "add" || adjustMode === "reduce") && parsedAdjust === 0) {
-      setAdjustError("Enter an amount greater than 0.");
-      return;
-    }
-    if (!isPreviewValid || previewQuantity === null) {
-      setAdjustError(`Stock cannot be negative. Maximum reduction is ${selectedItem.quantity}.`);
-      return;
-    }
-    if (previewQuantity === selectedItem.quantity) {
-      setAdjustError("Quantity is already at this value.");
+    const quantityError = validateQuantityUpdate(selectedItem.quantity, parsedAdjust, adjustMode);
+    if (quantityError) {
+      setAdjustError(quantityError);
       return;
     }
 
     setAdjustError(null);
-    let reason: "Restocked" | "Dispensed" | "Physical count adjustment" =
-      "Physical count adjustment";
-    if (adjustMode === "add") reason = "Restocked";
-    else if (adjustMode === "reduce") reason = "Dispensed";
+    const newQuantity = calculateUpdatedQuantity(selectedItem.quantity, parsedAdjust, adjustMode);
 
     dispatchWithUndo(
       {
         type: "UPDATE_QUANTITY",
         id: selectedItem.id,
-        quantity: previewQuantity,
-        reason,
+        quantity: newQuantity,
+        reason: getMovementReasonForMode(adjustMode),
         note: "Presentation controls adjustment",
       },
       `stock update on ${selectedItem.name}`,
-      `${selectedItem.name} updated to ${previewQuantity} ${pluralizeUnit(previewQuantity, selectedItem.unit)}.`,
+      `${selectedItem.name} updated to ${newQuantity} ${pluralizeUnit(newQuantity, selectedItem.unit)}.`,
     );
   };
 
@@ -638,7 +624,7 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
                 <div className="demo-qty-preview" aria-live="polite">
                   <span>
                     {selectedItem.quantity} →{" "}
-                    {isPreviewValid && previewQuantity !== null ? (
+                    {previewQuantity !== null ? (
                       <strong>{previewQuantity}</strong>
                     ) : (
                       <strong className="qty-preview__invalid">Invalid</strong>

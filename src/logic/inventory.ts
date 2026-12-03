@@ -1,4 +1,10 @@
-import type { BadgeTone, InventoryCategory, InventoryItem, StockStatus } from "../types";
+import type {
+  BadgeTone,
+  InventoryCategory,
+  InventoryItem,
+  StockMovementReason,
+  StockStatus,
+} from "../types";
 
 export type QuantityUpdateMode = "add" | "reduce" | "set";
 
@@ -59,6 +65,15 @@ export function getInventorySummary(items: InventoryItem[]): InventorySummary {
   };
 }
 
+// Number("") is 0, so a blank field has to be turned into NaN explicitly.
+export function parseQuantityInput(input: string): number {
+  return input.trim() === "" ? Number.NaN : Number(input);
+}
+
+export function isValidQuantity(value: number): boolean {
+  return Number.isInteger(value) && value >= 0;
+}
+
 export function calculateUpdatedQuantity(
   currentQuantity: number,
   amount: number,
@@ -70,6 +85,41 @@ export function calculateUpdatedQuantity(
   return amount;
 }
 
+// Resulting stock for a live preview, or null when the amount is invalid or stock would go negative.
+export function previewQuantityUpdate(
+  currentQuantity: number,
+  amount: number,
+  mode: QuantityUpdateMode,
+): number | null {
+  if (!isValidQuantity(amount)) return null;
+
+  const quantity = calculateUpdatedQuantity(currentQuantity, amount, mode);
+  return quantity >= 0 ? quantity : null;
+}
+
+// Returns an error message, or null when the update can be saved.
+export function validateQuantityUpdate(
+  currentQuantity: number,
+  amount: number,
+  mode: QuantityUpdateMode,
+): string | null {
+  if (!isValidQuantity(amount)) return "Enter a valid quantity.";
+  if (mode !== "set" && amount === 0) return "Enter an amount greater than 0.";
+
+  const quantity = calculateUpdatedQuantity(currentQuantity, amount, mode);
+  if (quantity < 0) return `Stock cannot be negative. You can reduce by up to ${currentQuantity}.`;
+  if (quantity === currentQuantity) return "Quantity is already at this value.";
+
+  return null;
+}
+
+export function getMovementReasonForMode(mode: QuantityUpdateMode): StockMovementReason {
+  if (mode === "add") return "Restocked";
+  if (mode === "reduce") return "Dispensed";
+
+  return "Physical count adjustment";
+}
+
 export function validateInventoryForm(
   fields: { name: string; quantity: string; minimum: string },
   existingItems: InventoryItem[],
@@ -77,8 +127,8 @@ export function validateInventoryForm(
 ): Record<string, string> {
   const errors: Record<string, string> = {};
   const trimmedName = fields.name.trim();
-  const parsedQuantity = Number(fields.quantity);
-  const parsedMinimum = Number(fields.minimum);
+  const quantity = parseQuantityInput(fields.quantity);
+  const minimum = parseQuantityInput(fields.minimum);
 
   if (!trimmedName) {
     errors.name = "Please enter a medical supply name.";
@@ -91,12 +141,13 @@ export function validateInventoryForm(
     }
   }
 
-  if (!fields.quantity.trim() || !Number.isInteger(parsedQuantity) || parsedQuantity < 0) {
-    errors.quantity =
-      parsedQuantity < 0 ? "Available stock cannot be negative." : "Please enter a valid quantity.";
+  if (quantity < 0) {
+    errors.quantity = "Available stock cannot be negative.";
+  } else if (!isValidQuantity(quantity)) {
+    errors.quantity = "Please enter a valid quantity.";
   }
 
-  if (!fields.minimum.trim() || !Number.isInteger(parsedMinimum) || parsedMinimum < 0) {
+  if (!isValidQuantity(minimum)) {
     errors.minimum = "Please enter a valid whole number of zero or more.";
   }
 

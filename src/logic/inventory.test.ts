@@ -5,8 +5,11 @@ import {
   generateNextItemCode,
   getInventorySummary,
   getStockStatus,
+  parseQuantityInput,
   pluralizeUnit,
+  previewQuantityUpdate,
   validateInventoryForm,
+  validateQuantityUpdate,
 } from "./inventory";
 
 const SAMPLE_ITEMS: InventoryItem[] = [
@@ -66,6 +69,22 @@ describe("inventory management logic", () => {
     expect(calculateUpdatedQuantity(20, 50, "set")).toBe(50);
   });
 
+  it("validates stock adjustments before they are saved", () => {
+    expect(validateQuantityUpdate(20, parseQuantityInput(""), "add")).toContain("valid quantity");
+    expect(validateQuantityUpdate(20, 2.5, "add")).toContain("valid quantity");
+    expect(validateQuantityUpdate(20, 0, "reduce")).toContain("greater than 0");
+    expect(validateQuantityUpdate(20, 25, "reduce")).toContain("cannot be negative");
+    expect(validateQuantityUpdate(20, 20, "set")).toContain("already at this value");
+    expect(validateQuantityUpdate(20, 0, "set")).toBeNull();
+    expect(validateQuantityUpdate(20, 5, "add")).toBeNull();
+  });
+
+  it("previews the resulting stock only when the adjustment is possible", () => {
+    expect(previewQuantityUpdate(20, 5, "reduce")).toBe(15);
+    expect(previewQuantityUpdate(20, 25, "reduce")).toBeNull();
+    expect(previewQuantityUpdate(20, Number.NaN, "add")).toBeNull();
+  });
+
   it("rejects duplicate names and negative numbers during validation", () => {
     const errors = validateInventoryForm(
       { name: "paracetamol 500 mg tablets", quantity: "-5", minimum: "10.5" },
@@ -75,6 +94,10 @@ describe("inventory management logic", () => {
     expect(errors.name).toContain("already exists");
     expect(errors.quantity).toContain("negative");
     expect(errors.minimum).toContain("whole number");
+
+    const blankErrors = validateInventoryForm({ name: "Gauze", quantity: " ", minimum: "" }, []);
+    expect(blankErrors.quantity).toContain("valid quantity");
+    expect(blankErrors.minimum).toContain("whole number");
   });
 
   it("allows saving the same name when editing an existing record", () => {

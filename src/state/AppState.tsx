@@ -12,6 +12,7 @@ import {
 import { OUTDATED_THRESHOLD_SECONDS, SENSOR_INTERVAL_SECONDS } from "../constants/monitoring";
 import { createSeedData } from "../data/seedData";
 import { syncAlerts } from "../logic/alerts";
+import { isValidQuantity } from "../logic/inventory";
 import { computeNextSimulatedTemperature, getScenarioStockQuantity } from "../logic/simulation";
 import { getTemperatureStatus, isValidTemperature } from "../logic/temperature";
 import type {
@@ -107,6 +108,10 @@ function appReducer(data: AppData, action: AppAction): AppData {
       return { ...data, page: action.page };
 
     case "SAVE_ITEM": {
+      if (!isValidQuantity(action.item.quantity) || !isValidQuantity(action.item.minimumStock)) {
+        return data;
+      }
+
       const eventTime = addSecondsPh(data.currentDemoTime, 15);
       const savedItem: InventoryItem = { ...action.item, updatedAt: eventTime };
       const existingItem = data.inventory.find((item) => item.id === savedItem.id);
@@ -156,7 +161,7 @@ function appReducer(data: AppData, action: AppAction): AppData {
 
     case "UPDATE_QUANTITY": {
       const target = data.inventory.find((item) => item.id === action.id);
-      if (!target) return data;
+      if (!target || !isValidQuantity(action.quantity)) return data;
 
       const eventTime = addSecondsPh(data.currentDemoTime, 15);
       const inventory = data.inventory.map((item) =>
