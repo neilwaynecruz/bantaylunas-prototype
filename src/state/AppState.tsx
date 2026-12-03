@@ -36,6 +36,23 @@ import type {
 import { addSecondsPh } from "../utils/formatters";
 import { loadPersistedDemoState, savePersistedDemoState } from "./storage";
 
+// Staff actions move the demo clock forward a little, so every event gets its own timestamp
+// and the logs stay in chronological order.
+const STAFF_ACTION_SECONDS = 15;
+
+type FilterGroups = AppData["filters"];
+
+function updateFilters<K extends keyof FilterGroups>(
+  data: AppData,
+  group: K,
+  patch: Partial<FilterGroups[K]>,
+): AppData {
+  return {
+    ...data,
+    filters: { ...data.filters, [group]: { ...data.filters[group], ...patch } },
+  };
+}
+
 function createTemperatureRecord(
   count: number,
   timestamp: string,
@@ -118,7 +135,7 @@ function appReducer(data: AppData, action: AppAction): AppData {
         return data;
       }
 
-      const eventTime = addSecondsPh(data.currentDemoTime, 15);
+      const eventTime = addSecondsPh(data.currentDemoTime, STAFF_ACTION_SECONDS);
       const savedItem: InventoryItem = { ...action.item, updatedAt: eventTime };
       const existingItem = data.inventory.find((item) => item.id === savedItem.id);
       const inventory = existingItem
@@ -158,7 +175,7 @@ function appReducer(data: AppData, action: AppAction): AppData {
       const target = data.inventory.find((item) => item.id === action.id);
       if (!target) return data;
 
-      const eventTime = addSecondsPh(data.currentDemoTime, 15);
+      const eventTime = addSecondsPh(data.currentDemoTime, STAFF_ACTION_SECONDS);
       const inventory = data.inventory.filter((item) => item.id !== action.id);
 
       // Reconciling alerts resolves any open stock warning tied to the removed record.
@@ -169,7 +186,7 @@ function appReducer(data: AppData, action: AppAction): AppData {
       const target = data.inventory.find((item) => item.id === action.id);
       if (!target || !isValidQuantity(action.quantity)) return data;
 
-      const eventTime = addSecondsPh(data.currentDemoTime, 15);
+      const eventTime = addSecondsPh(data.currentDemoTime, STAFF_ACTION_SECONDS);
       const inventory = data.inventory.map((item) =>
         item.id === action.id ? { ...item, quantity: action.quantity, updatedAt: eventTime } : item,
       );
@@ -217,9 +234,8 @@ function appReducer(data: AppData, action: AppAction): AppData {
     case "RECORD_MANUAL_TEMPERATURE": {
       if (!isValidTemperature(action.temperature)) return data;
 
-      // Advance by 15 seconds so the manual log sits cleanly in chronological order
-      // without changing deviceOnline status when the sensor is offline.
-      const eventTime = addSecondsPh(data.currentDemoTime, 15);
+      // A manual reading never changes deviceOnline: it backs up the sensor, it does not replace it.
+      const eventTime = addSecondsPh(data.currentDemoTime, STAFF_ACTION_SECONDS);
       const record = createTemperatureRecord(
         data.temperatures.length,
         eventTime,
@@ -346,7 +362,7 @@ function appReducer(data: AppData, action: AppAction): AppData {
       const nextQuantity = getScenarioStockQuantity(target, action.scenario);
       if (nextQuantity === null || nextQuantity === target.quantity) return data;
 
-      const eventTime = addSecondsPh(data.currentDemoTime, 15);
+      const eventTime = addSecondsPh(data.currentDemoTime, STAFF_ACTION_SECONDS);
       const inventory = data.inventory.map((item) =>
         item.id === target.id ? { ...item, quantity: nextQuantity, updatedAt: eventTime } : item,
       );
@@ -374,58 +390,27 @@ function appReducer(data: AppData, action: AppAction): AppData {
     }
 
     case "UPDATE_INVENTORY_FILTERS":
-      return {
-        ...data,
-        filters: {
-          ...data.filters,
-          inventory: { ...data.filters.inventory, ...action.patch },
-        },
-      };
+      return updateFilters(data, "inventory", action.patch);
 
     case "ADD_RECENT_SEARCH": {
       const trimmed = action.term.trim();
       if (trimmed.length < 2) return data;
-      const existing = data.filters.inventory.recentSearches.filter(
+      const otherSearches = data.filters.inventory.recentSearches.filter(
         (entry) => entry.toLowerCase() !== trimmed.toLowerCase(),
       );
-      return {
-        ...data,
-        filters: {
-          ...data.filters,
-          inventory: {
-            ...data.filters.inventory,
-            recentSearches: [trimmed, ...existing].slice(0, 4),
-          },
-        },
-      };
+      return updateFilters(data, "inventory", {
+        recentSearches: [trimmed, ...otherSearches].slice(0, 4),
+      });
     }
 
     case "CLEAR_RECENT_SEARCHES":
-      return {
-        ...data,
-        filters: {
-          ...data.filters,
-          inventory: { ...data.filters.inventory, recentSearches: [] },
-        },
-      };
+      return updateFilters(data, "inventory", { recentSearches: [] });
 
     case "UPDATE_TEMPERATURE_FILTERS":
-      return {
-        ...data,
-        filters: {
-          ...data.filters,
-          temperature: { ...data.filters.temperature, ...action.patch },
-        },
-      };
+      return updateFilters(data, "temperature", action.patch);
 
     case "UPDATE_ALERT_FILTERS":
-      return {
-        ...data,
-        filters: {
-          ...data.filters,
-          alerts: { ...data.filters.alerts, ...action.patch },
-        },
-      };
+      return updateFilters(data, "alerts", action.patch);
 
     case "TOGGLE_SIDEBAR":
       return {
@@ -469,7 +454,46 @@ interface AppContextValue {
   notify: (message: string, tone?: Toast["tone"], options?: { canUndo?: boolean }) => void;
   returnContext: ReturnContext | null;
   clearReturnContext: () => void;
-  navigateTo: (page: PageId, intent?: Omit<NavigationIntent, "nonce">) => void;
+  navigateTo: (page: PageId, intent?: NavigationRequest) => void;
+}
+
+type NavigationRequest = Omit<NavigationIntent, "nonce">;
+
+// Fields a link leaves undefined must keep their current filter value, not be cleared.
+function withoutUndefined<T extends object>(values: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(values).filter(([, value]) => value !== undefined),
+  ) as Partial<T>;
+}
+
+// Links such as the dashboard's "low stock" card open a page with filters already applied.
+function getNavigationFilterAction(page: PageId, intent: NavigationRequest): AppAction | null {
+  if (page === "inventory") {
+    return {
+      type: "UPDATE_INVENTORY_FILTERS",
+      patch: withoutUndefined({
+        status: intent.stockStatus,
+        search: intent.inventorySearch,
+        category: intent.inventoryCategory,
+      }),
+    };
+  }
+
+  if (page === "temperature" && intent.tempRange) {
+    return {
+      type: "UPDATE_TEMPERATURE_FILTERS",
+      patch: { preset: intent.tempRange, status: "all" },
+    };
+  }
+
+  if (page === "alerts") {
+    return {
+      type: "UPDATE_ALERT_FILTERS",
+      patch: withoutUndefined({ status: intent.alertStatus, type: intent.alertType }),
+    };
+  }
+
+  return null;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -543,39 +567,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     notify(`Undid: ${undoneLabel}.`, "info");
   }, [undoSnapshot, notify]);
 
-  const navigateTo = useCallback((page: PageId, intent?: Omit<NavigationIntent, "nonce">) => {
-    if (intent) {
-      if (page === "inventory") {
-        dispatch({
-          type: "UPDATE_INVENTORY_FILTERS",
-          patch: {
-            ...(intent.stockStatus !== undefined ? { status: intent.stockStatus } : {}),
-            ...(intent.inventorySearch !== undefined ? { search: intent.inventorySearch } : {}),
-            ...(intent.inventoryCategory !== undefined
-              ? { category: intent.inventoryCategory }
-              : {}),
-          },
-        });
-      } else if (page === "temperature" && intent.tempRange) {
-        dispatch({
-          type: "UPDATE_TEMPERATURE_FILTERS",
-          patch: { preset: intent.tempRange, status: "all" },
-        });
-      } else if (page === "alerts") {
-        dispatch({
-          type: "UPDATE_ALERT_FILTERS",
-          patch: {
-            ...(intent.alertStatus !== undefined ? { status: intent.alertStatus } : {}),
-            ...(intent.alertType !== undefined ? { type: intent.alertType } : {}),
-          },
-        });
-      }
+  const navigateTo = useCallback((page: PageId, intent?: NavigationRequest) => {
+    const filterAction = intent ? getNavigationFilterAction(page, intent) : null;
+    if (filterAction) dispatch(filterAction);
 
-      if (intent.fromPage && intent.returnLabel) {
-        setReturnContext({ fromPage: intent.fromPage, label: intent.returnLabel });
-      } else {
-        setReturnContext(null);
-      }
+    if (intent?.fromPage && intent.returnLabel) {
+      setReturnContext({ fromPage: intent.fromPage, label: intent.returnLabel });
     } else {
       setReturnContext(null);
     }
