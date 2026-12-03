@@ -81,10 +81,9 @@ export function TemperatureHistoryPage() {
     return dateFiltered.filter((record) => record.status === status);
   }, [dateFiltered, status]);
 
-  const stats = useMemo(
-    () => computeTemperatureStats(records, originalGaps.length),
-    [records, originalGaps.length],
-  );
+  // The summary describes the whole selected period; the status filter only narrows the
+  // chart and table. Computing on filtered rows would merge separate excursions.
+  const stats = useMemo(() => computeTemperatureStats(dateFiltered), [dateFiltered]);
 
   const sortedRecords = useMemo(
     () => (sortOrder === "desc" ? [...records].reverse() : records),

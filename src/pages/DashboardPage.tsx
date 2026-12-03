@@ -7,9 +7,9 @@ import {
   PackageX,
   Radio,
   Thermometer,
-  WifiOff,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { getAlertIcon } from "../components/alertIcon";
 import { ManualReadingModal } from "../components/ManualReadingModal";
 import { StatusBadge } from "../components/StatusBadge";
 import { StorageMonitor } from "../components/StorageMonitor";
@@ -29,7 +29,7 @@ import {
   isReadingOutdated,
 } from "../logic/temperature";
 import { useAppState } from "../state/AppState";
-import type { AlertRecord, AlertType, StockStatus } from "../types";
+import type { AlertRecord, StockStatus } from "../types";
 import { formatDateTime } from "../utils/formatters";
 
 type OverviewPeriod = "24h" | "3d" | "7d";
@@ -45,13 +45,6 @@ const STOCK_SORT_ORDER: Record<StockStatus, number> = {
   low: 1,
   sufficient: 2,
 };
-
-function getAlertIcon(type: AlertType) {
-  if (type === "reading-outdated") return WifiOff;
-  if (type.startsWith("temperature")) return Thermometer;
-
-  return AlertTriangle;
-}
 
 export function DashboardPage() {
   const { data, dispatchWithUndo, navigateTo } = useAppState();

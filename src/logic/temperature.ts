@@ -132,17 +132,14 @@ export function detectConnectivityGaps(records: TemperatureRecord[]): ChartGap[]
   return gaps;
 }
 
-export function computeTemperatureStats(
-  records: TemperatureRecord[],
-  knownGapCount?: number,
-): TemperatureStats {
+export function computeTemperatureStats(records: TemperatureRecord[]): TemperatureStats {
   let min = Infinity;
   let max = -Infinity;
   let sum = 0;
   let validCount = 0;
   let outOfRangeReadings = 0;
   let outOfRangeEvents = 0;
-  let detectedGaps = 0;
+  let gapCount = 0;
   let wasPreviouslyAbnormal = false;
 
   for (let i = 0; i < records.length; i++) {
@@ -157,7 +154,7 @@ export function computeTemperatureStats(
     // An excursion seen again after a gap counts as a new event, because nothing is
     // known about the storage condition while the sensor was silent.
     if (i > 0 && isConnectivityGap(records[i - 1], record)) {
-      detectedGaps++;
+      gapCount++;
       wasPreviouslyAbnormal = false;
     }
 
@@ -168,8 +165,6 @@ export function computeTemperatureStats(
     }
     wasPreviouslyAbnormal = isAbnormal;
   }
-
-  const gapCount = knownGapCount ?? detectedGaps;
 
   if (validCount === 0) {
     return {

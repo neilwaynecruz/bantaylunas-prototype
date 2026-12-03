@@ -4,13 +4,11 @@ import {
   CheckCircle2,
   FilterX,
   MessageSquareText,
-  PackageX,
   Search,
-  Thermometer,
-  WifiOff,
   X,
 } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
+import { getAlertIcon } from "../components/alertIcon";
 import { HelpTip } from "../components/HelpTip";
 import { Pagination } from "../components/Pagination";
 import { StatusBadge } from "../components/StatusBadge";
@@ -22,18 +20,11 @@ import {
   getResolvedAlerts,
 } from "../logic/alerts";
 import { useAppState } from "../state/AppState";
-import type { AlertFamily, AlertRecord, AlertType } from "../types";
+import type { AlertFamily, AlertRecord } from "../types";
 import { formatDateTime } from "../utils/formatters";
 
 type TypeFilter = "all" | AlertFamily;
 type StatusFilter = "all" | "active" | "resolved";
-
-function getAlertIcon(type: AlertType) {
-  if (type === "reading-outdated") return WifiOff;
-  if (type.startsWith("stock")) return PackageX;
-
-  return Thermometer;
-}
 
 function matchesAlertSearch(alert: AlertRecord, rawQuery: string): boolean {
   const query = rawQuery.trim().toLowerCase();
