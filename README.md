@@ -95,7 +95,8 @@ BantayLunas intentionally preserves a focused, five-page structure tailored for 
 ### Temperature Monitoring & Data Visualization
 
 - **Clean Time-Series Chart**: Shared responsive SVG chart displaying a soft green `2°C–8°C` illustrative band, crisp teal temperature curve, restrained red out-of-range peak markers, subtle gray shading **only** for genuine missing-data periods, and a clear latest-reading callout.
-- **Honest Connectivity Handling**: When the simulated sensor disconnects and exceeds the 3-minute (`180s`) limit, the current temperature is marked **Unavailable / Outdated**, the last reading is shown strictly as historical context, manual backup logging guidance appears, and missing readings are **never** fabricated or replaced with `0°C`.
+- **Honest Connectivity Handling**: When the last sensor reading is 3 minutes (`180s`) old or more, the current temperature is marked **Unavailable / Outdated**, the last reading is shown strictly as historical context, manual backup logging guidance appears, and missing readings are **never** fabricated or replaced with `0°C`. During the first 3 minutes after a disconnect, the sidebar shows **Simulated sensor offline** with the time since the last reading, not yet "Reading outdated".
+- **Period Summaries**: The Temperature History summary cards (latest, lowest, highest, average, out-of-range events, missing-data periods) always describe the whole selected date range; the status filter only narrows the table and chart.
 - **Adaptive Mobile Sizing**: Automatically adapts chart dimensions and X-axis tick density on narrow viewports (`320px–520px`) via `ResizeObserver` without forced horizontal scrolling.
 
 ### Medical Inventory Management
@@ -103,6 +104,13 @@ BantayLunas intentionally preserves a focused, five-page structure tailored for 
 - **Realistic Fictional Dataset**: 40 Philippine community health center items (**20 medicines**, **10 vaccines**, **10 general medical supplies**) starting at **29 sufficient**, **8 low stock**, and **3 out of stock**—all summary counts calculated dynamically from shared state.
 - **Visual Stock Bars & Fast Filtering**: Color-and-text stock bars on desktop rows and mobile/tablet cards, search by name or item ID (`MED-006`, `VAC-003`), category/status filters, sorting, recent search chips, and persistent filter state across page changes.
 - **Safe Editing Workflows**: Prevents duplicate names and negative stock; displays **Current → Adjustment → Resulting stock + status** before saving; protects against accidentally discarding unsaved edits; supports one-click **Undo** in toast notifications for reversible edits.
+
+### Alert Rules
+
+- **Temperature warnings** come from the latest reading, sensor or manual. They stay active while the sensor is offline, because losing monitoring is not evidence that the temperature returned to normal.
+- **Reading outdated** is raised whenever the last _sensor_ reading is 3 minutes old or more, even if the device is still marked online. A manual backup reading never clears it.
+- **Stock warnings**: `Low stock` at or below the minimum level, `Out of stock` at zero.
+- Each condition has at most one active alert. It resolves (and moves to history) when the condition clears, and a new alert is created if it returns.
 
 ### Dynamic Presentation Controls _(Prototype Demonstration Only)_
 
@@ -160,19 +168,23 @@ bantaylunas-prototype/
 │   │   └── seedData.ts         # [Demo only] Builds canonical starting AppData
 │   ├── state/
 │   │   ├── AppState.tsx        # Single source of truth (Context + Reducer + Undo + Timers)
-│   │   └── storage.ts          # [Demo only] Compact debounced localStorage persistence
+│   │   └── storage.ts          # [Demo only] Validated, compact localStorage persistence
 │   ├── hooks/
 │   │   └── useDialogFocusTrap.ts # Shared Escape-key and keyboard focus-trap hook
 │   ├── utils/
-│   │   └── formatters.ts       # Philippine Standard Time (Asia/Manila) formatting helpers
+│   │   ├── formatters.ts       # Philippine Standard Time (Asia/Manila) formatting helpers
+│   │   ├── export.ts           # CSV building and download
+│   │   └── pagination.ts       # Shared page clamping and slicing for all paginated lists
 │   ├── components/
 │   │   ├── inventory/          # InventoryDetailModal, SupplyFormModal, StockQuantityModal
+│   │   ├── alertIcon.ts        # One icon per alert family, shared by Dashboard and Alerts
 │   │   ├── AppShell.tsx        # Collapsible sidebar, topbar, return bar, mobile navigation
 │   │   ├── BrandMark.tsx       # Cohesive official logo + aligned tagline variants
 │   │   ├── DemoControls.tsx    # [Demo only] Dynamic presentation controls drawer
 │   │   ├── ErrorBoundary.tsx   # Unexpected runtime error recovery view
 │   │   ├── StorageMonitor.tsx  # Storage Unit 01 live card & outdated-reading notice
 │   │   ├── TemperatureChart.tsx# Adaptive interactive SVG time-series chart
+│   │   ├── ManualReadingModal.tsx # Manual backup temperature entry
 │   │   └── ...                 # Modal, Pagination, StatusBadge, HelpTip, ToastRegion
 │   ├── pages/
 │   │   ├── LoginPage.tsx
@@ -205,14 +217,14 @@ For complete technical details, see [docs/developer-guide-v1.4.md](docs/develope
 
 ## Available Scripts
 
-| Command            | Description                                                                             |
-| ------------------ | --------------------------------------------------------------------------------------- |
-| `npm run dev`      | Start the Vite development server with hot module reload                                |
-| `npm run build`    | Build the optimized production bundle into `dist/`                                      |
-| `npm run preview`  | Preview the built production bundle locally                                             |
-| `npm test`         | Run automated Vitest unit tests for temperature, inventory, alert, and CSV export logic |
-| `npm run format`   | Format source files using `oxfmt`                                                       |
-| `npx tsc --noEmit` | Run strict TypeScript type-checking                                                     |
+| Command            | Description                                                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`      | Start the Vite development server with hot module reload                                                                  |
+| `npm run build`    | Build the optimized production bundle into `dist/`                                                                        |
+| `npm run preview`  | Preview the built production bundle locally                                                                               |
+| `npm test`         | Run Vitest unit tests for temperature, inventory, alert, simulation, saved-data loading, pagination, and CSV export logic |
+| `npm run format`   | Format source files using `oxfmt`                                                                                         |
+| `npx tsc --noEmit` | Run strict TypeScript type-checking                                                                                       |
 
 ---
 
