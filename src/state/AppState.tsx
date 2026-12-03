@@ -333,20 +333,21 @@ function appReducer(data: AppData, action: AppAction): AppData {
       const target = data.inventory.find((item) => item.id === action.itemId);
       if (!target) return data;
 
-      const nextQuantity = getScenarioStockQuantity(target.minimumStock, action.scenario);
-      if (nextQuantity === null) return data;
+      const nextQuantity = getScenarioStockQuantity(target, action.scenario);
+      if (nextQuantity === null || nextQuantity === target.quantity) return data;
 
       const eventTime = addSecondsPh(data.currentDemoTime, 15);
       const inventory = data.inventory.map((item) =>
         item.id === target.id ? { ...item, quantity: nextQuantity, updatedAt: eventTime } : item,
       );
-      const scenarioReason: StockMovementReason =
-        action.scenario === "replenish" ? "Restocked" : "Dispensed";
+      // The reason follows the real direction, e.g. "Set low stock" on an empty item is a restock.
+      const reason: StockMovementReason =
+        nextQuantity > target.quantity ? "Restocked" : "Dispensed";
       const movement = createStockMovement(
         target,
         target.quantity,
         nextQuantity,
-        scenarioReason,
+        reason,
         eventTime,
         "Demonstration scenario",
       );

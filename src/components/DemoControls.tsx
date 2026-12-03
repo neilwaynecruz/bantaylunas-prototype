@@ -134,11 +134,9 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
       ? getStockStatus({ quantity: previewQuantity, minimumStock: selectedItem.minimumStock })
       : null;
 
-  const lowScenarioTarget = selectedItem
-    ? getScenarioStockQuantity(selectedItem.minimumStock, "low")
-    : null;
+  const lowScenarioTarget = selectedItem ? getScenarioStockQuantity(selectedItem, "low") : null;
   const replenishScenarioTarget = selectedItem
-    ? getScenarioStockQuantity(selectedItem.minimumStock, "replenish")
+    ? getScenarioStockQuantity(selectedItem, "replenish")
     : null;
 
   const handleToggleSimulation = (running: boolean) => {
@@ -200,7 +198,7 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
   const handleStockPreset = (scenario: "low" | "out" | "replenish") => {
     if (!selectedItem) return;
 
-    const targetQty = getScenarioStockQuantity(selectedItem.minimumStock, scenario);
+    const targetQty = getScenarioStockQuantity(selectedItem, scenario);
     if (targetQty === null) {
       notify(
         `${selectedItem.name} has a minimum stock of 0, so a positive low-stock quantity cannot be set.`,

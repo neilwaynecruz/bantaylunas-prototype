@@ -2,7 +2,7 @@
 // Exclude this module from production Laravel/ESP32 implementation; real readings
 // come from the ESP32 + DS18B20 hardware over HTTP/Wi-Fi.
 
-import type { SimulationMode } from "../types";
+import type { InventoryItem, SimulationMode } from "../types";
 
 export function computeNextSimulatedTemperature(
   previousTemperature: number,
@@ -41,18 +41,20 @@ export function computeNextSimulatedTemperature(
   return Math.round(Math.max(2.4, Math.min(7.6, next)) * 10) / 10;
 }
 
-// Calculates a realistic target stock quantity from any item's configured minimum stock.
-// Returns null for "low" when minimumStock is 0 because no positive number can be <= 0.
+// Target quantity for a presentation stock scenario.
+// "low" returns null when the minimum is 0, because no positive quantity can be at or below 0.
 export function getScenarioStockQuantity(
-  minimumStock: number,
+  item: Pick<InventoryItem, "quantity" | "minimumStock">,
   scenario: "low" | "out" | "replenish",
 ): number | null {
   if (scenario === "out") return 0;
 
   if (scenario === "low") {
-    if (minimumStock <= 0) return null;
-    return Math.max(1, Math.min(minimumStock, Math.floor(minimumStock * 0.75) || 1));
+    if (item.minimumStock <= 0) return null;
+    return Math.max(1, Math.floor(item.minimumStock * 0.75));
   }
 
-  return Math.max(minimumStock + 25, Math.ceil(minimumStock * 1.5));
+  // Replenishing always adds stock, even when the item is already above its minimum.
+  const restockAmount = Math.max(25, Math.ceil(item.minimumStock / 2));
+  return Math.max(item.quantity, item.minimumStock) + restockAmount;
 }
