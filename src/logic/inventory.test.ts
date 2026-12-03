@@ -10,6 +10,7 @@ import {
   parseQuantityInput,
   pluralizeUnit,
   previewQuantityUpdate,
+  sortInventoryItems,
   validateInventoryForm,
   validateQuantityUpdate,
 } from "./inventory";
@@ -129,6 +130,22 @@ describe("inventory management logic", () => {
     expect(matchesSupplySearch(item, "med-0")).toBe(true);
     expect(matchesSupplySearch(item, "medicine")).toBe(true);
     expect(matchesSupplySearch(item, "vaccine")).toBe(false);
+  });
+
+  it("sorts supplies by name or quantity, breaking quantity ties by name", () => {
+    const items = [
+      { ...SAMPLE_ITEMS[0], name: "Bravo", quantity: 5 },
+      { ...SAMPLE_ITEMS[0], name: "Alpha", quantity: 5 },
+      { ...SAMPLE_ITEMS[0], name: "Charlie", quantity: 1 },
+    ];
+    const names = (sortBy: Parameters<typeof sortInventoryItems>[1]) =>
+      sortInventoryItems(items, sortBy).map((item) => item.name);
+
+    expect(names("name-asc")).toEqual(["Alpha", "Bravo", "Charlie"]);
+    expect(names("name-desc")).toEqual(["Charlie", "Bravo", "Alpha"]);
+    expect(names("qty-asc")).toEqual(["Charlie", "Alpha", "Bravo"]);
+    expect(names("qty-desc")).toEqual(["Alpha", "Bravo", "Charlie"]);
+    expect(items.map((item) => item.name)).toEqual(["Bravo", "Alpha", "Charlie"]);
   });
 
   it("suggests a supply name that is not already taken", () => {

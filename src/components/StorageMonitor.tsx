@@ -9,6 +9,7 @@ import {
   getElapsedSeconds,
   getLatestManualReading,
   getLatestSensorReading,
+  getTemperatureStatusTone,
   isReadingOutdated,
   TEMPERATURE_STATUS_LABELS,
 } from "../logic/temperature";
@@ -43,7 +44,6 @@ export function StorageMonitor({ data, onOpenHistory, onLogManualReading }: Stor
   const markerPosition = latest
     ? Math.min(96, Math.max(4, (latest.temperature / CHART_TEMPERATURE_BOUNDS.max) * 100))
     : 50;
-  const statusTone = latest?.status === "within" ? "success" : "critical";
   const elapsedLabel = elapsedSeconds === 0 ? "just now" : formatElapsed(elapsedSeconds);
 
   return (
@@ -78,7 +78,9 @@ export function StorageMonitor({ data, onOpenHistory, onLogManualReading }: Stor
             </div>
           </div>
           <div className="reading-condition">
-            <StatusBadge tone={statusTone}>{TEMPERATURE_STATUS_LABELS[latest.status]}</StatusBadge>
+            <StatusBadge tone={getTemperatureStatusTone(latest.status)}>
+              {TEMPERATURE_STATUS_LABELS[latest.status]}
+            </StatusBadge>
             <p className="inline-help-row">
               Set limit (demo): {TEMPERATURE_LIMITS.min}°C–{TEMPERATURE_LIMITS.max}°C
               <HelpTip

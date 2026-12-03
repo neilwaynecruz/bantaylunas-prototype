@@ -22,9 +22,15 @@ import {
 import { useAppState } from "../state/AppState";
 import type { AlertFamily, AlertRecord } from "../types";
 import { formatDateTime } from "../utils/formatters";
+import { paginate } from "../utils/pagination";
 
 type TypeFilter = "all" | AlertFamily;
-type StatusFilter = "all" | "active" | "resolved";
+type AlertStatus = "active" | "resolved";
+type StatusFilter = "all" | AlertStatus;
+
+function getAlertStatus(alert: AlertRecord): AlertStatus {
+  return alert.resolvedAt === null ? "active" : "resolved";
+}
 
 function matchesAlertSearch(alert: AlertRecord, rawQuery: string): boolean {
   const query = rawQuery.trim().toLowerCase();
@@ -57,57 +63,56 @@ export function AlertsPage() {
   const activeCount = getActiveAlerts(data).length;
   const resolvedCount = getResolvedAlerts(data).length;
 
-  const typeCounts = useMemo(() => {
-    const matchingStatusAndSearch = data.alerts.filter((alert) => {
-      const alertStatus = alert.resolvedAt ? "resolved" : "active";
-      return (
-        (statusFilter === "all" || alertStatus === statusFilter) &&
-        matchesAlertSearch(alert, search)
-      );
-    });
+  // The type filter is left out so each option can show how many alerts it would list.
+  const alertsMatchingStatusAndSearch = useMemo(
+    () =>
+      data.alerts.filter(
+        (alert) =>
+          (statusFilter === "all" || getAlertStatus(alert) === statusFilter) &&
+          matchesAlertSearch(alert, search),
+      ),
+    [data.alerts, statusFilter, search],
+  );
 
-    return {
-      all: matchingStatusAndSearch.length,
-      temperature: matchingStatusAndSearch.filter(
-        (alert) => getAlertFamily(alert.type) === "temperature",
-      ).length,
-      inventory: matchingStatusAndSearch.filter(
-        (alert) => getAlertFamily(alert.type) === "inventory",
-      ).length,
-      connectivity: matchingStatusAndSearch.filter(
-        (alert) => getAlertFamily(alert.type) === "connectivity",
-      ).length,
+  const typeCounts = useMemo(() => {
+    const counts: Record<TypeFilter, number> = {
+      all: alertsMatchingStatusAndSearch.length,
+      temperature: 0,
+      inventory: 0,
+      connectivity: 0,
     };
-  }, [data.alerts, statusFilter, search]);
+    for (const alert of alertsMatchingStatusAndSearch) {
+      counts[getAlertFamily(alert.type)]++;
+    }
+    return counts;
+  }, [alertsMatchingStatusAndSearch]);
 
   const filteredAlerts = useMemo(
     () =>
-      [...data.alerts]
-        .filter((alert) => {
-          const family = getAlertFamily(alert.type);
-          const alertStatus = alert.resolvedAt ? "resolved" : "active";
-          return (
-            (typeFilter === "all" || family === typeFilter) &&
-            (statusFilter === "all" || alertStatus === statusFilter) &&
-            matchesAlertSearch(alert, search)
-          );
-        })
+      alertsMatchingStatusAndSearch
+        .filter((alert) => typeFilter === "all" || getAlertFamily(alert.type) === typeFilter)
         .sort((a, b) => {
-          const aOrder = a.resolvedAt === null ? 0 : 1;
-          const bOrder = b.resolvedAt === null ? 0 : 1;
+          // With "All" selected, active alerts are listed before resolved ones.
+          const aOrder = getAlertStatus(a) === "active" ? 0 : 1;
+          const bOrder = getAlertStatus(b) === "active" ? 0 : 1;
           if (statusFilter === "all" && aOrder !== bOrder) return aOrder - bOrder;
           return Date.parse(b.startedAt) - Date.parse(a.startedAt) || b.id.localeCompare(a.id);
         }),
-    [data.alerts, typeFilter, statusFilter, search],
+    [alertsMatchingStatusAndSearch, typeFilter, statusFilter],
   );
 
   const pageSize = PAGE_SIZES.alerts;
-  const totalPages = Math.max(1, Math.ceil(filteredAlerts.length / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const pageAlerts = useMemo(
-    () => filteredAlerts.slice((safePage - 1) * pageSize, safePage * pageSize),
-    [filteredAlerts, safePage, pageSize],
-  );
+  const {
+    page: safePage,
+    totalPages,
+    pageItems: pageAlerts,
+  } = paginate(filteredAlerts, page, pageSize);
+
+  const statusOptions: Array<{ status: StatusFilter; label: string }> = [
+    { status: "all", label: `All (${data.alerts.length})` },
+    { status: "active", label: `Active (${activeCount})` },
+    { status: "resolved", label: `Resolved (${resolvedCount})` },
+  ];
 
   const hasFilters = Boolean(search.trim()) || typeFilter !== "all" || statusFilter !== "all";
 
@@ -124,7 +129,7 @@ export function AlertsPage() {
   };
 
   const handleInspect = (alert: AlertRecord) => {
-    if (alert.type.startsWith("stock")) {
+    if (getAlertFamily(alert.type) === "inventory") {
       navigateTo("inventory", {
         inventorySearch: alert.relatedTarget,
         stockStatus: "all",
@@ -205,21 +210,15 @@ export function AlertsPage() {
           </div>
 
           <div className="segmented" role="group" aria-label="Filter alert status">
-            {(
-              [
-                ["all", `All (${data.alerts.length})`],
-                ["active", `Active (${activeCount})`],
-                ["resolved", `Resolved (${resolvedCount})`],
-              ] as Array<[StatusFilter, string]>
-            ).map(([key, label]) => (
+            {statusOptions.map((option) => (
               <button
-                key={key}
+                key={option.status}
                 type="button"
-                className={statusFilter === key ? "is-active" : ""}
-                aria-pressed={statusFilter === key}
-                onClick={() => updateFilters({ status: key })}
+                className={statusFilter === option.status ? "is-active" : ""}
+                aria-pressed={statusFilter === option.status}
+                onClick={() => updateFilters({ status: option.status })}
               >
-                {label}
+                {option.label}
               </button>
             ))}
           </div>
@@ -410,7 +409,7 @@ function AlertItem({
             </div>
           )}
           <button type="button" className="inline-jump" onClick={onInspect}>
-            {alert.type.startsWith("stock")
+            {getAlertFamily(alert.type) === "inventory"
               ? "Inspect in Inventory"
               : "Inspect in Temperature History"}{" "}
             →

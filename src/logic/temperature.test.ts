@@ -4,12 +4,14 @@ import {
   buildChartSeries,
   computeTemperatureStats,
   detectConnectivityGaps,
+  filterReadingsByRange,
   getElapsedSeconds,
   getLatestManualReading,
   getLatestSensorReading,
   getTemperatureStatus,
   isReadingOutdated,
   isTemperatureInputInRange,
+  type CustomDateRange,
 } from "./temperature";
 
 function makeReading(
@@ -51,6 +53,28 @@ describe("temperature monitoring logic", () => {
     expect(isTemperatureInputInRange(-10.1)).toBe(false);
     expect(isTemperatureInputInRange(40.1)).toBe(false);
     expect(isTemperatureInputInRange(Number.NaN)).toBe(false);
+  });
+
+  it("filters readings by preset and custom PHT date ranges", () => {
+    const now = "2026-12-03T10:00:00+08:00";
+    const records = [
+      makeReading("old", "2026-11-29T09:00:00+08:00", 5.0),
+      makeReading("2d", "2026-12-01T10:00:00+08:00", 5.0),
+      makeReading("yesterday", "2026-12-02T09:00:00+08:00", 5.0),
+      makeReading("today", "2026-12-03T00:30:00+08:00", 5.0),
+    ];
+    const ids = (preset: Parameters<typeof filterReadingsByRange>[1], range?: CustomDateRange) =>
+      filterReadingsByRange(records, preset, now, range).map((record) => record.id);
+
+    expect(ids("today")).toEqual(["today"]);
+    expect(ids("24h")).toEqual(["today"]);
+    expect(ids("3d")).toEqual(["2d", "yesterday", "today"]);
+    expect(ids("7d")).toEqual(["old", "2d", "yesterday", "today"]);
+    expect(ids("custom", { startDate: "2026-12-01", endDate: "2026-12-02" })).toEqual([
+      "2d",
+      "yesterday",
+    ]);
+    expect(ids("custom", { startDate: "", endDate: "" })).toHaveLength(4);
   });
 
   it("computes non-negative elapsed seconds between timestamps", () => {

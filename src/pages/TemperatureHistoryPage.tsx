@@ -22,7 +22,9 @@ import { PAGE_SIZES, STORAGE_UNIT_NAME, TEMPERATURE_LIMITS } from "../constants/
 import {
   computeTemperatureStats,
   detectConnectivityGaps,
+  filterReadingsByRange,
   getLatestSensorReading,
+  getTemperatureStatusTone,
   isReadingOutdated,
   TEMPERATURE_STATUS_LABELS,
 } from "../logic/temperature";
@@ -30,6 +32,13 @@ import { useAppState } from "../state/AppState";
 import type { DateRangePreset, TemperatureRecord, TemperatureStatus } from "../types";
 import { buildTemperatureCsv, downloadCsvFile } from "../utils/export";
 import { formatDateTime, getPhDateKey, toPhIso } from "../utils/formatters";
+import { paginate } from "../utils/pagination";
+
+function ReadingSource({ record }: { record: TemperatureRecord }) {
+  if (record.source !== "Manual reading") return <>{record.source}</>;
+
+  return <StatusBadge tone="info">Manual reading</StatusBadge>;
+}
 
 const RANGE_PRESETS: Array<{ key: DateRangePreset; label: string }> = [
   { key: "today", label: "Today" },
@@ -58,21 +67,14 @@ export function TemperatureHistoryPage() {
   const isOutdated = isReadingOutdated(latestSensor?.timestamp, data.currentDemoTime);
   const isUnavailable = !data.deviceOnline || isOutdated;
 
-  const dateFiltered = useMemo(() => {
-    const endMs = Date.parse(data.currentDemoTime);
-    const todayKey = getPhDateKey(data.currentDemoTime);
-
-    return data.temperatures.filter((record) => {
-      const recordMs = Date.parse(record.timestamp);
-      if (preset === "today") return getPhDateKey(record.timestamp) === todayKey;
-      if (preset === "24h") return recordMs >= endMs - 24 * 3_600_000;
-      if (preset === "3d") return recordMs >= endMs - 72 * 3_600_000;
-      if (preset === "7d") return recordMs >= endMs - 168 * 3_600_000;
-
-      const dateKey = getPhDateKey(record.timestamp);
-      return (!startDate || dateKey >= startDate) && (!endDate || dateKey <= endDate);
-    });
-  }, [data.temperatures, data.currentDemoTime, preset, startDate, endDate]);
+  const dateFiltered = useMemo(
+    () =>
+      filterReadingsByRange(data.temperatures, preset, data.currentDemoTime, {
+        startDate,
+        endDate,
+      }),
+    [data.temperatures, data.currentDemoTime, preset, startDate, endDate],
+  );
 
   const originalGaps = useMemo(() => detectConnectivityGaps(dateFiltered), [dateFiltered]);
 
@@ -91,12 +93,11 @@ export function TemperatureHistoryPage() {
   );
 
   const pageSize = PAGE_SIZES.temperatureHistory;
-  const totalPages = Math.max(1, Math.ceil(sortedRecords.length / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const pageRecords = useMemo(
-    () => sortedRecords.slice((safePage - 1) * pageSize, safePage * pageSize),
-    [sortedRecords, safePage, pageSize],
-  );
+  const {
+    page: safePage,
+    totalPages,
+    pageItems: pageRecords,
+  } = paginate(sortedRecords, page, pageSize);
 
   const hasActiveFilters =
     preset !== "24h" ||
@@ -406,7 +407,8 @@ export function TemperatureHistoryPage() {
             />
             <p className="range-note">
               Hover, tap, or focus any point to view details. Soft gray shading marks periods where
-              no readings were received. The 2°C–8°C limit is illustrative for this prototype.
+              no readings were received. The {TEMPERATURE_LIMITS.min}°C–{TEMPERATURE_LIMITS.max}°C
+              limit is illustrative for this prototype.
             </p>
           </section>
 
@@ -449,14 +451,14 @@ export function TemperatureHistoryPage() {
                             <strong>{record.temperature.toFixed(1)}°C</strong>
                           </td>
                           <td>
-                            <StatusBadge tone={record.status === "within" ? "success" : "critical"}>
+                            <StatusBadge tone={getTemperatureStatusTone(record.status)}>
                               {TEMPERATURE_STATUS_LABELS[record.status]}
                             </StatusBadge>
                           </td>
                           <td>
                             {record.source === "Manual reading" ? (
                               <div className="source-cell">
-                                <StatusBadge tone="info">Manual reading</StatusBadge>
+                                <ReadingSource record={record} />
                                 {record.note && <span className="table-sub">{record.note}</span>}
                               </div>
                             ) : (
@@ -485,18 +487,14 @@ export function TemperatureHistoryPage() {
                     <article key={record.id}>
                       <div>
                         <strong>{record.temperature.toFixed(1)}°C</strong>
-                        <StatusBadge tone={record.status === "within" ? "success" : "critical"}>
+                        <StatusBadge tone={getTemperatureStatusTone(record.status)}>
                           {TEMPERATURE_STATUS_LABELS[record.status]}
                         </StatusBadge>
                       </div>
                       <p>{formatDateTime(record.timestamp)} PHT</p>
                       <div className="mobile-records__foot">
                         <span>
-                          {record.source === "Manual reading" ? (
-                            <StatusBadge tone="info">Manual reading</StatusBadge>
-                          ) : (
-                            record.source
-                          )}
+                          <ReadingSource record={record} />
                         </span>
                         <button
                           type="button"
@@ -564,7 +562,7 @@ export function TemperatureHistoryPage() {
               <div>
                 <dt>Condition</dt>
                 <dd>
-                  <StatusBadge tone={selectedRecord.status === "within" ? "success" : "critical"}>
+                  <StatusBadge tone={getTemperatureStatusTone(selectedRecord.status)}>
                     {TEMPERATURE_STATUS_LABELS[selectedRecord.status]}
                   </StatusBadge>
                 </dd>
@@ -578,11 +576,7 @@ export function TemperatureHistoryPage() {
               <div>
                 <dt>Source</dt>
                 <dd>
-                  {selectedRecord.source === "Manual reading" ? (
-                    <StatusBadge tone="info">Manual reading</StatusBadge>
-                  ) : (
-                    selectedRecord.source
-                  )}
+                  <ReadingSource record={selectedRecord} />
                 </dd>
               </div>
               {selectedRecord.note && (

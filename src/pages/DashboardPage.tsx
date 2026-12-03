@@ -14,7 +14,7 @@ import { ManualReadingModal } from "../components/ManualReadingModal";
 import { StatusBadge } from "../components/StatusBadge";
 import { StorageMonitor } from "../components/StorageMonitor";
 import { TemperatureChart } from "../components/TemperatureChart";
-import { STORAGE_UNIT_NAME } from "../constants/monitoring";
+import { STORAGE_UNIT_NAME, TEMPERATURE_LIMITS } from "../constants/monitoring";
 import { getActiveAlerts, getAlertPriority, getAlertSeverity } from "../logic/alerts";
 import {
   getInventorySummary,
@@ -25,20 +25,37 @@ import {
 } from "../logic/inventory";
 import {
   computeTemperatureStats,
+  filterReadingsByRange,
   getLatestSensorReading,
   isReadingOutdated,
 } from "../logic/temperature";
 import { useAppState } from "../state/AppState";
-import type { AlertRecord, StockStatus } from "../types";
+import type { AlertRecord, StockStatus, TemperatureRecord } from "../types";
 import { formatDateTime } from "../utils/formatters";
 
 type OverviewPeriod = "24h" | "3d" | "7d";
 
-const PERIOD_HOURS: Record<OverviewPeriod, number> = {
-  "24h": 24,
-  "3d": 72,
-  "7d": 168,
-};
+const PERIOD_OPTIONS: Array<{ period: OverviewPeriod; label: string }> = [
+  { period: "24h", label: "Last 24 hours" },
+  { period: "3d", label: "Last 3 days" },
+  { period: "7d", label: "Last 7 days" },
+];
+
+// Links opened from the dashboard show a "Back to Monitoring Dashboard" bar on the target page.
+const RETURN_TO_DASHBOARD = {
+  fromPage: "dashboard",
+  returnLabel: "Back to Monitoring Dashboard",
+} as const;
+
+function getTemperatureShortcutSubtitle(
+  isUnavailable: boolean,
+  latestSensor: TemperatureRecord | undefined,
+): string {
+  if (isUnavailable) return "Current reading unavailable";
+  if (!latestSensor) return "View history";
+
+  return `${latestSensor.temperature.toFixed(1)}°C · view history`;
+}
 
 const STOCK_SORT_ORDER: Record<StockStatus, number> = {
   out: 0,
@@ -64,11 +81,10 @@ export function DashboardPage() {
     [data],
   );
 
-  const periodRecords = useMemo(() => {
-    const endMs = Date.parse(data.currentDemoTime);
-    const cutoffMs = endMs - PERIOD_HOURS[period] * 3_600_000;
-    return data.temperatures.filter((record) => Date.parse(record.timestamp) >= cutoffMs);
-  }, [data.temperatures, data.currentDemoTime, period]);
+  const periodRecords = useMemo(
+    () => filterReadingsByRange(data.temperatures, period, data.currentDemoTime),
+    [data.temperatures, data.currentDemoTime, period],
+  );
 
   const temperatureStats = useMemo(() => computeTemperatureStats(periodRecords), [periodRecords]);
 
@@ -88,11 +104,10 @@ export function DashboardPage() {
   const isOutdated = isReadingOutdated(latestSensor?.timestamp, data.currentDemoTime);
   const isTemperatureUnavailable = !data.deviceOnline || isOutdated;
 
-  const temperatureShortcutSubtitle = isTemperatureUnavailable
-    ? "Current reading unavailable"
-    : latestSensor
-      ? `${latestSensor.temperature.toFixed(1)}°C · view history`
-      : "View history";
+  const temperatureShortcutSubtitle = getTemperatureShortcutSubtitle(
+    isTemperatureUnavailable,
+    latestSensor,
+  );
 
   const handleSaveManualReading = (temperature: number, note?: string) => {
     dispatchWithUndo(
@@ -108,15 +123,13 @@ export function DashboardPage() {
       navigateTo("inventory", {
         inventorySearch: alert.relatedTarget,
         stockStatus: alert.type === "stock-out" ? "out" : "low",
-        fromPage: "dashboard",
-        returnLabel: "Back to Monitoring Dashboard",
+        ...RETURN_TO_DASHBOARD,
       });
       return;
     }
     navigateTo("temperature", {
       tempRange: "24h",
-      fromPage: "dashboard",
-      returnLabel: "Back to Monitoring Dashboard",
+      ...RETURN_TO_DASHBOARD,
     });
   };
 
@@ -140,8 +153,7 @@ export function DashboardPage() {
           onOpenHistory={() =>
             navigateTo("temperature", {
               tempRange: "24h",
-              fromPage: "dashboard",
-              returnLabel: "Back to Monitoring Dashboard",
+              ...RETURN_TO_DASHBOARD,
             })
           }
         />
@@ -157,8 +169,7 @@ export function DashboardPage() {
               onClick={() =>
                 navigateTo("temperature", {
                   tempRange: period,
-                  fromPage: "dashboard",
-                  returnLabel: "Back to Monitoring Dashboard",
+                  ...RETURN_TO_DASHBOARD,
                 })
               }
             >
@@ -184,8 +195,7 @@ export function DashboardPage() {
                   stockStatus: "all",
                   inventorySearch: "",
                   inventoryCategory: "all",
-                  fromPage: "dashboard",
-                  returnLabel: "Back to Monitoring Dashboard",
+                  ...RETURN_TO_DASHBOARD,
                 })
               }
             >
@@ -207,8 +217,7 @@ export function DashboardPage() {
                   stockStatus: "low",
                   inventorySearch: "",
                   inventoryCategory: "all",
-                  fromPage: "dashboard",
-                  returnLabel: "Back to Monitoring Dashboard",
+                  ...RETURN_TO_DASHBOARD,
                 })
               }
             >
@@ -230,8 +239,7 @@ export function DashboardPage() {
                   stockStatus: "out",
                   inventorySearch: "",
                   inventoryCategory: "all",
-                  fromPage: "dashboard",
-                  returnLabel: "Back to Monitoring Dashboard",
+                  ...RETURN_TO_DASHBOARD,
                 })
               }
             >
@@ -252,8 +260,7 @@ export function DashboardPage() {
                 navigateTo("alerts", {
                   alertStatus: "active",
                   alertType: "all",
-                  fromPage: "dashboard",
-                  returnLabel: "Back to Monitoring Dashboard",
+                  ...RETURN_TO_DASHBOARD,
                 })
               }
             >
@@ -280,21 +287,15 @@ export function DashboardPage() {
           </div>
           <div className="section-heading__actions">
             <div className="segmented segmented--compact" role="group" aria-label="Overview range">
-              {(
-                [
-                  ["24h", "Last 24 hours"],
-                  ["3d", "Last 3 days"],
-                  ["7d", "Last 7 days"],
-                ] as Array<[OverviewPeriod, string]>
-              ).map(([key, label]) => (
+              {PERIOD_OPTIONS.map((option) => (
                 <button
-                  key={key}
+                  key={option.period}
                   type="button"
-                  className={period === key ? "is-active" : ""}
-                  aria-pressed={period === key}
-                  onClick={() => setPeriod(key)}
+                  className={period === option.period ? "is-active" : ""}
+                  aria-pressed={period === option.period}
+                  onClick={() => setPeriod(option.period)}
                 >
-                  {label}
+                  {option.label}
                 </button>
               ))}
             </div>
@@ -345,9 +346,9 @@ export function DashboardPage() {
 
         <TemperatureChart records={periodRecords} offline={isTemperatureUnavailable} compact />
         <p className="range-note">
-          Summary values use valid readings only and exclude periods with no readings received. The
-          2°C–8°C band is an illustrative prototype limit, not a universal storage rule for all
-          medical products.
+          Summary values use valid readings only and exclude periods with no readings received. The{" "}
+          {TEMPERATURE_LIMITS.min}°C–{TEMPERATURE_LIMITS.max}°C band is an illustrative prototype
+          limit, not a universal storage rule for all medical products.
         </p>
       </section>
 

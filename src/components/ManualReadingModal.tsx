@@ -7,6 +7,7 @@ import {
 } from "../constants/monitoring";
 import {
   getTemperatureStatus,
+  getTemperatureStatusTone,
   isTemperatureInputInRange,
   isValidTemperature,
   roundTemperature,
@@ -31,7 +32,6 @@ export function ManualReadingModal({ deviceOnline, onClose, onConfirm }: ManualR
   const isWithinInputRange = isTemperatureInputInRange(parsedTemp);
 
   const previewStatus = isWithinInputRange ? getTemperatureStatus(parsedTemp) : null;
-  const previewTone = previewStatus === "within" ? "success" : "critical";
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -119,7 +119,7 @@ export function ManualReadingModal({ deviceOnline, onClose, onConfirm }: ManualR
               {previewStatus ? (
                 <div className="qty-preview__result">
                   <strong className="number">{parsedTemp.toFixed(1)}°C</strong>
-                  <StatusBadge tone={previewTone}>
+                  <StatusBadge tone={getTemperatureStatusTone(previewStatus)}>
                     {TEMPERATURE_STATUS_LABELS[previewStatus]}
                   </StatusBadge>
                 </div>

@@ -2,6 +2,7 @@ import type {
   BadgeTone,
   InventoryCategory,
   InventoryItem,
+  InventorySortBy,
   StockMovementReason,
   StockStatus,
 } from "../types";
@@ -76,6 +77,20 @@ export function matchesSupplySearch(
   return [item.name, item.code, item.category].some((field) =>
     field.toLowerCase().includes(normalizedQuery),
   );
+}
+
+// Quantity sorts fall back to name order so equal quantities stay in a stable order.
+export function sortInventoryItems(
+  items: InventoryItem[],
+  sortBy: InventorySortBy,
+): InventoryItem[] {
+  return [...items].sort((a, b) => {
+    if (sortBy === "name-asc") return a.name.localeCompare(b.name);
+    if (sortBy === "name-desc") return b.name.localeCompare(a.name);
+    if (sortBy === "qty-asc") return a.quantity - b.quantity || a.name.localeCompare(b.name);
+
+    return b.quantity - a.quantity || a.name.localeCompare(b.name);
+  });
 }
 
 // Number("") is 0, so a blank field has to be turned into NaN explicitly.

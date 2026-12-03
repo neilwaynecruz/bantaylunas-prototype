@@ -48,6 +48,7 @@ import {
   getElapsedSeconds,
   getLatestSensorReading,
   getTemperatureStatus,
+  getTemperatureStatusTone,
   isReadingOutdated,
   isTemperatureInputInRange,
   roundTemperature,
@@ -492,7 +493,7 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
             <div className="demo-subcard__head">
               <label htmlFor="demo-custom-temp">Custom temperature (°C)</label>
               {customTempStatus && (
-                <StatusBadge tone={customTempStatus === "within" ? "success" : "critical"}>
+                <StatusBadge tone={getTemperatureStatusTone(customTempStatus)}>
                   {TEMPERATURE_STATUS_LABELS[customTempStatus]}
                 </StatusBadge>
               )}

@@ -32,12 +32,16 @@ import {
   getStockStatusTone,
   matchesSupplySearch,
   pluralizeUnit,
+  sortInventoryItems,
   STOCK_STATUS_LABELS,
 } from "../logic/inventory";
 import { useAppState } from "../state/AppState";
 import type { InventoryCategory, InventoryItem, InventorySortBy, StockStatus } from "../types";
 import { buildInventoryCsv, downloadCsvFile } from "../utils/export";
 import { formatDateTime, getPhDateKey } from "../utils/formatters";
+import { paginate } from "../utils/pagination";
+
+const STOCK_STATUSES: StockStatus[] = ["sufficient", "low", "out"];
 
 type InventoryModalState =
   | { mode: "add" }
@@ -67,28 +71,17 @@ export function InventoryPage() {
   const summary = useMemo(() => getInventorySummary(data.inventory), [data.inventory]);
 
   const filteredItems = useMemo(() => {
-    const matching = data.inventory.filter((item) => {
-      const matchesSearch = matchesSupplySearch(item, search);
-      const matchesStatus = status === "all" || getStockStatus(item) === status;
-      const matchesCategory = category === "all" || item.category === category;
-      return matchesSearch && matchesStatus && matchesCategory;
-    });
-
-    return [...matching].sort((a, b) => {
-      if (sortBy === "name-asc") return a.name.localeCompare(b.name);
-      if (sortBy === "name-desc") return b.name.localeCompare(a.name);
-      if (sortBy === "qty-asc") return a.quantity - b.quantity || a.name.localeCompare(b.name);
-      return b.quantity - a.quantity || a.name.localeCompare(b.name);
-    });
+    const matching = data.inventory.filter(
+      (item) =>
+        matchesSupplySearch(item, search) &&
+        (status === "all" || getStockStatus(item) === status) &&
+        (category === "all" || item.category === category),
+    );
+    return sortInventoryItems(matching, sortBy);
   }, [data.inventory, search, status, category, sortBy]);
 
   const pageSize = PAGE_SIZES.inventory;
-  const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const pageItems = useMemo(
-    () => filteredItems.slice((safePage - 1) * pageSize, safePage * pageSize),
-    [filteredItems, safePage, pageSize],
-  );
+  const { page: safePage, totalPages, pageItems } = paginate(filteredItems, page, pageSize);
 
   const activeExtraFilterCount =
     (category !== "all" ? 1 : 0) + (status !== "all" ? 1 : 0) + (sortBy !== "name-asc" ? 1 : 0);
@@ -283,9 +276,11 @@ export function InventoryPage() {
                 }
               >
                 <option value="all">All stock statuses</option>
-                <option value="sufficient">Sufficient stock</option>
-                <option value="low">Low stock</option>
-                <option value="out">Out of stock</option>
+                {STOCK_STATUSES.map((option) => (
+                  <option key={option} value={option}>
+                    {STOCK_STATUS_LABELS[option]}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -356,7 +351,7 @@ export function InventoryPage() {
           Medical supplies
         </h2>
 
-        {summary.total === 0 ? (
+        {summary.total === 0 && (
           <div className="empty-state">
             <Boxes />
             <h3>No medical supplies registered</h3>
@@ -371,7 +366,20 @@ export function InventoryPage() {
               <PackagePlus /> Add medical supply
             </button>
           </div>
-        ) : pageItems.length > 0 ? (
+        )}
+
+        {summary.total > 0 && pageItems.length === 0 && (
+          <div className="empty-state">
+            <FilterX />
+            <h3>No supplies match the current filters</h3>
+            <p>Try another supply name, item identifier, category, or clear active filters.</p>
+            <button type="button" className="button button--secondary" onClick={handleClearFilters}>
+              Clear all filters
+            </button>
+          </div>
+        )}
+
+        {pageItems.length > 0 && (
           <>
             <div className="table-wrap desktop-inventory">
               <table>
@@ -559,15 +567,6 @@ export function InventoryPage() {
               onPageChange={setPage}
             />
           </>
-        ) : (
-          <div className="empty-state">
-            <FilterX />
-            <h3>No supplies match the current filters</h3>
-            <p>Try another supply name, item identifier, category, or clear active filters.</p>
-            <button type="button" className="button button--secondary" onClick={handleClearFilters}>
-              Clear all filters
-            </button>
-          </div>
         )}
       </section>
 

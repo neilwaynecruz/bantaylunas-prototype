@@ -3,7 +3,14 @@ import {
   OUTDATED_THRESHOLD_SECONDS,
   TEMPERATURE_LIMITS,
 } from "../constants/monitoring";
-import type { TemperatureRecord, TemperatureSource, TemperatureStatus } from "../types";
+import type {
+  BadgeTone,
+  DateRangePreset,
+  TemperatureRecord,
+  TemperatureSource,
+  TemperatureStatus,
+} from "../types";
+import { getPhDateKey } from "../utils/formatters";
 
 export interface TemperatureStats {
   latest: TemperatureRecord | null;
@@ -34,6 +41,41 @@ export const TEMPERATURE_STATUS_LABELS: Record<TemperatureStatus, string> = {
   below: "Below limit",
   above: "Above limit",
 };
+
+export function getTemperatureStatusTone(status: TemperatureStatus): BadgeTone {
+  return status === "within" ? "success" : "critical";
+}
+
+const RANGE_HOURS = { "24h": 24, "3d": 72, "7d": 168 } as const;
+
+// Dates are PHT calendar days (YYYY-MM-DD); a blank date leaves that side open.
+export interface CustomDateRange {
+  startDate: string;
+  endDate: string;
+}
+
+export function filterReadingsByRange(
+  records: TemperatureRecord[],
+  preset: DateRangePreset,
+  currentTimeIso: string,
+  customRange: CustomDateRange = { startDate: "", endDate: "" },
+): TemperatureRecord[] {
+  if (preset === "today") {
+    const todayKey = getPhDateKey(currentTimeIso);
+    return records.filter((record) => getPhDateKey(record.timestamp) === todayKey);
+  }
+
+  if (preset === "custom") {
+    const { startDate, endDate } = customRange;
+    return records.filter((record) => {
+      const dateKey = getPhDateKey(record.timestamp);
+      return (!startDate || dateKey >= startDate) && (!endDate || dateKey <= endDate);
+    });
+  }
+
+  const cutoffMs = Date.parse(currentTimeIso) - RANGE_HOURS[preset] * 3_600_000;
+  return records.filter((record) => Date.parse(record.timestamp) >= cutoffMs);
+}
 
 export function isValidTemperature(value: number): boolean {
   return Number.isFinite(value);
