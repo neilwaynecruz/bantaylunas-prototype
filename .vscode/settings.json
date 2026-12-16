@@ -1,0 +1,7 @@
+{
+  "remote.portsAttributes": {
+    "8443": {
+      "protocol": "http"
+    }
+  }
+}
