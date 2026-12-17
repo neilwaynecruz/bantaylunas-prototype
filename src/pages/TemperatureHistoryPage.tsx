@@ -18,7 +18,7 @@ import { Modal } from "../components/Modal";
 import { Pagination } from "../components/Pagination";
 import { StatusBadge } from "../components/StatusBadge";
 import { TemperatureChart } from "../components/TemperatureChart";
-import { PAGE_SIZES, STORAGE_UNIT_NAME, TEMPERATURE_LIMITS } from "../constants/monitoring";
+import { PAGE_SIZES, STORAGE_UNIT_NAME, MISSED_READING_LIMIT } from "../constants/monitoring";
 import {
   computeTemperatureStats,
   detectConnectivityGaps,
@@ -31,7 +31,7 @@ import {
 import { useAppState } from "../state/AppState";
 import type { DateRangePreset, TemperatureRecord, TemperatureStatus } from "../types";
 import { buildTemperatureCsv, downloadCsvFile } from "../utils/export";
-import { formatDateTime, getPhDateKey, toPhIso } from "../utils/formatters";
+import { formatReadingDateTime, getPhDateKey, toPhIso } from "../utils/formatters";
 import { paginate } from "../utils/pagination";
 
 function ReadingSource({ record }: { record: TemperatureRecord }) {
@@ -64,7 +64,11 @@ export function TemperatureHistoryPage() {
     preset === "custom" && startDate && endDate && startDate > endDate,
   );
   const latestSensor = getLatestSensorReading(data.temperatures);
-  const isOutdated = isReadingOutdated(latestSensor?.timestamp, data.currentDemoTime);
+  const isOutdated = isReadingOutdated(
+    latestSensor?.timestamp,
+    data.currentDemoTime,
+    data.monitoring.intervalSeconds * MISSED_READING_LIMIT,
+  );
   const isUnavailable = !data.deviceOnline || isOutdated;
 
   const dateFiltered = useMemo(
@@ -172,12 +176,12 @@ export function TemperatureHistoryPage() {
         <div>
           <strong>BantayLunas — Cold-Chain Temperature Log</strong>
           <p>
-            {STORAGE_UNIT_NAME} · Range: {activeRangeLabel} · Limit: {TEMPERATURE_LIMITS.min}°C–
-            {TEMPERATURE_LIMITS.max}°C (illustrative prototype)
+            {STORAGE_UNIT_NAME} · Range: {activeRangeLabel} · Limit: {data.monitoring.min}°C–
+            {data.monitoring.max}°C (illustrative prototype)
           </p>
         </div>
         <div>
-          <span>Generated: {formatDateTime(data.currentDemoTime)} PHT</span>
+          <span>Generated: {formatReadingDateTime(data.currentDemoTime)} PHT</span>
           <span>
             {sortedRecords.length.toLocaleString()} readings · {stats.outOfRangeEvents} out-of-range
             events
@@ -187,7 +191,9 @@ export function TemperatureHistoryPage() {
 
       <header className="page-heading page-heading--action">
         <div>
-          <p className="eyebrow">{STORAGE_UNIT_NAME} · 60-second simulated interval</p>
+          <p className="eyebrow">
+            {STORAGE_UNIT_NAME} · {data.monitoring.intervalSeconds}-second simulated interval
+          </p>
           <h1>Temperature History</h1>
           <p>
             Explore 7 days of chronological simulated sensor readings, connectivity interruptions,
@@ -251,7 +257,7 @@ export function TemperatureHistoryPage() {
           <strong>{stats.latest ? `${stats.latest.temperature.toFixed(1)}°C` : "—"}</strong>
           <small>
             {stats.latest
-              ? `${formatDateTime(stats.latest.timestamp)}${isUnavailable ? " · outdated" : ""}`
+              ? `${formatReadingDateTime(stats.latest.timestamp)}${isUnavailable ? " · outdated" : ""}`
               : "No readings in range"}
           </small>
         </div>
@@ -282,7 +288,7 @@ export function TemperatureHistoryPage() {
             <HelpTip
               label="About out-of-range events"
               title="Out-of-range events"
-              body={`Counts each separate period where temperature went below ${TEMPERATURE_LIMITS.min}°C or above ${TEMPERATURE_LIMITS.max}°C during the selected dates.`}
+              body={`Counts each separate period where temperature went below ${data.monitoring.min}°C or above ${data.monitoring.max}°C during the selected dates.`}
             />
           </span>
           <strong className={stats.outOfRangeEvents > 0 ? "stat-alert" : ""}>
@@ -323,10 +329,10 @@ export function TemperatureHistoryPage() {
               >
                 <option value="all">All statuses</option>
                 <option value="within">
-                  Within range ({TEMPERATURE_LIMITS.min}°C–{TEMPERATURE_LIMITS.max}°C)
+                  Within range ({data.monitoring.min}°C–{data.monitoring.max}°C)
                 </option>
-                <option value="above">Above limit (&gt;{TEMPERATURE_LIMITS.max}°C)</option>
-                <option value="below">Below limit (&lt;{TEMPERATURE_LIMITS.min}°C)</option>
+                <option value="above">Above limit (&gt;{data.monitoring.max}°C)</option>
+                <option value="below">Below limit (&lt;{data.monitoring.min}°C)</option>
               </select>
             </div>
 
@@ -399,6 +405,7 @@ export function TemperatureHistoryPage() {
               </span>
             </div>
             <TemperatureChart
+              limits={data.monitoring}
               records={records}
               offline={isUnavailable}
               isStatusFiltered={status !== "all"}
@@ -407,8 +414,8 @@ export function TemperatureHistoryPage() {
             />
             <p className="range-note">
               Hover, tap, or focus any point to view details. Soft gray shading marks periods where
-              no readings were received. The {TEMPERATURE_LIMITS.min}°C–{TEMPERATURE_LIMITS.max}°C
-              limit is illustrative for this prototype.
+              no readings were received. The {data.monitoring.min}°C–{data.monitoring.max}°C limit
+              is illustrative for this prototype.
             </p>
           </section>
 
@@ -446,7 +453,7 @@ export function TemperatureHistoryPage() {
                     <tbody>
                       {pageRecords.map((record) => (
                         <tr key={record.id}>
-                          <td>{formatDateTime(record.timestamp)}</td>
+                          <td>{formatReadingDateTime(record.timestamp)}</td>
                           <td className="number">
                             <strong>{record.temperature.toFixed(1)}°C</strong>
                           </td>
@@ -470,7 +477,7 @@ export function TemperatureHistoryPage() {
                               <button
                                 type="button"
                                 onClick={() => setSelectedRecord(record)}
-                                aria-label={`Inspect reading from ${formatDateTime(record.timestamp)}`}
+                                aria-label={`Inspect reading from ${formatReadingDateTime(record.timestamp)}`}
                               >
                                 <Eye /> Details
                               </button>
@@ -491,7 +498,7 @@ export function TemperatureHistoryPage() {
                           {TEMPERATURE_STATUS_LABELS[record.status]}
                         </StatusBadge>
                       </div>
-                      <p>{formatDateTime(record.timestamp)} PHT</p>
+                      <p>{formatReadingDateTime(record.timestamp)} PHT</p>
                       <div className="mobile-records__foot">
                         <span>
                           <ReadingSource record={record} />
@@ -549,7 +556,7 @@ export function TemperatureHistoryPage() {
             <dl className="detail-grid">
               <div>
                 <dt>Timestamp (PHT)</dt>
-                <dd>{formatDateTime(selectedRecord.timestamp)}</dd>
+                <dd>{formatReadingDateTime(selectedRecord.timestamp)}</dd>
               </div>
               <div>
                 <dt>Storage unit</dt>
@@ -570,7 +577,7 @@ export function TemperatureHistoryPage() {
               <div>
                 <dt>Configured demo range</dt>
                 <dd>
-                  {TEMPERATURE_LIMITS.min}°C–{TEMPERATURE_LIMITS.max}°C
+                  {data.monitoring.min}°C–{data.monitoring.max}°C
                 </dd>
               </div>
               <div>

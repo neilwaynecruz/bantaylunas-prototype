@@ -1,28 +1,25 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import {
-  CHART_TEMPERATURE_BOUNDS,
-  STORAGE_UNIT_NAME,
-  TEMPERATURE_LIMITS,
-} from "../constants/monitoring";
+import { CHART_TEMPERATURE_BOUNDS, STORAGE_UNIT_NAME } from "../constants/monitoring";
 import { buildChartSeries, TEMPERATURE_STATUS_LABELS, type ChartGap } from "../logic/temperature";
-import type { TemperatureRecord } from "../types";
+
+import type { MonitoringSettings, TemperatureRecord } from "../types";
 import {
-  formatDateTime,
+  formatReadingDateTime,
   formatShortDate,
   formatShortDateTime,
   formatTime,
+  formatDuration,
 } from "../utils/formatters";
 
 interface TemperatureChartProps {
   records: TemperatureRecord[];
+  limits: Pick<MonitoringSettings, "min" | "max">;
   compact?: boolean;
   offline?: boolean;
   isStatusFiltered?: boolean;
   knownGaps?: ChartGap[];
   onSelectRecord?: (record: TemperatureRecord) => void;
 }
-
-const Y_TICKS = [0, 2, 5, 8, 11];
 
 const WIDE_PADDING = { left: 48, right: 54, top: 28, bottom: 44 };
 
@@ -94,12 +91,15 @@ function getDotStyle(options: {
 
 export function TemperatureChart({
   records,
+  limits,
   compact = false,
   offline = false,
   isStatusFiltered = false,
   knownGaps,
   onSelectRecord,
 }: TemperatureChartProps) {
+  const { min, max } = limits;
+  const hasReadings = records.length > 0;
   const titleId = useId();
   const descId = useId();
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -119,7 +119,7 @@ export function TemperatureChart({
     const observer = new ResizeObserver(updateWidth);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [hasReadings]);
 
   const isNarrow = containerWidth < 520;
   const layout = getChartLayout(isNarrow, compact);
@@ -142,7 +142,7 @@ export function TemperatureChart({
     return {
       ...series,
       minMs: firstMs,
-      maxMs: Math.max(lastMs, firstMs + 60_000),
+      maxMs: lastMs > firstMs ? lastMs : firstMs + 10_000,
       spanHours: hours,
     };
   }, [records, layout.maxPoints, isStatusFiltered, knownGaps]);
@@ -157,7 +157,21 @@ export function TemperatureChart({
 
   const plotWidth = chartWidth - padding.left - padding.right;
   const plotHeight = height - padding.top - padding.bottom;
-  const { min: minY, max: maxY } = CHART_TEMPERATURE_BOUNDS;
+  const minY = Math.min(
+    CHART_TEMPERATURE_BOUNDS.min,
+    min - 0.5,
+    ...plotted.map((record) => record.temperature),
+  );
+  const maxY = Math.max(
+    CHART_TEMPERATURE_BOUNDS.max,
+    max + 0.5,
+    ...plotted.map((record) => record.temperature),
+  );
+  const tickSpacing = ((maxY - minY) * 16) / plotHeight;
+  const yTicks = Array.from({ length: 5 }, (_, i) =>
+    Number((minY + ((maxY - minY) * i) / 4).toFixed(1)),
+  ).filter((tick) => Math.abs(tick - min) > tickSpacing && Math.abs(tick - max) > tickSpacing);
+  const visibleGaps = gaps.filter((gap) => gap.fromMs < maxMs && gap.toMs > minMs);
 
   const getX = (ms: number) =>
     padding.left + ((ms - minMs) / Math.max(1, maxMs - minMs)) * plotWidth;
@@ -184,15 +198,18 @@ export function TemperatureChart({
     return {
       ms,
       x: getX(ms),
-      label: formatAxisTickLabel(new Date(ms).toISOString(), spanHours, isNarrow),
+      label:
+        maxMs - minMs < 10 * 60_000
+          ? formatTime(new Date(ms).toISOString(), true)
+          : formatAxisTickLabel(new Date(ms).toISOString(), spanHours, isNarrow),
     };
   });
 
   const lastPlotted = plotted[plotted.length - 1];
   const latestX = getX(Date.parse(lastPlotted.timestamp));
   const latestY = getY(lastPlotted.temperature);
-  const readingLabel = offline ? "Last reading before disconnection" : "Latest reading";
-  const readingTime = formatDateTime(lastPlotted.timestamp);
+  const readingLabel = "Last plotted reading";
+  const readingTime = formatReadingDateTime(lastPlotted.timestamp);
   const readingValue = lastPlotted.temperature.toFixed(1);
 
   const activeRecord = activeId ? (plotted.find((item) => item.id === activeId) ?? null) : null;
@@ -201,14 +218,16 @@ export function TemperatureChart({
     : null;
 
   const showIndividualDots = plotted.length <= 36;
+  const isolatedIds = new Set(
+    segments.filter((segment) => segment.length === 1).map((segment) => segment[0].id),
+  );
   const hasOutOfRange = excursionMarkerIds.size > 0;
 
   return (
     <div className="chart-container">
       <div className="chart-legend" aria-label="Chart legend">
         <span>
-          <i className="chart-legend__band" /> Set limit ({TEMPERATURE_LIMITS.min}°C–
-          {TEMPERATURE_LIMITS.max}°C)
+          <i className="chart-legend__band" /> Within range ({min}°C to {max}°C)
         </span>
         <span>
           <i className="chart-legend__line" /> Temperature
@@ -218,9 +237,9 @@ export function TemperatureChart({
             <i className="chart-legend__alert" /> Out of range
           </span>
         )}
-        {gaps.length > 0 && (
+        {visibleGaps.length > 0 && (
           <span>
-            <i className="chart-legend__gap" /> No readings received ({gaps.length})
+            <i className="chart-legend__gap" /> Sensor gaps ({visibleGaps.length})
           </span>
         )}
         <span className="chart-legend__note">
@@ -250,25 +269,24 @@ export function TemperatureChart({
         >
           <title id={titleId}>{`${STORAGE_UNIT_NAME} temperature over time`}</title>
           <desc id={descId}>
-            Illustrative set limit is {TEMPERATURE_LIMITS.min} to {TEMPERATURE_LIMITS.max} degrees
-            Celsius. {readingLabel}: {readingValue} degrees Celsius at {readingTime}.
-            {gaps.length > 0
-              ? ` ${gaps.length} period${gaps.length === 1 ? "" : "s"} with no readings received.`
+            Within range is {min} to {max} degrees Celsius. {readingLabel}: {readingValue} degrees
+            Celsius at {readingTime}.
+            {visibleGaps.length > 0
+              ? ` ${visibleGaps.length} period${visibleGaps.length === 1 ? "" : "s"} without sensor readings.`
               : ""}
             {offline ? " Current reading unavailable." : ""}
           </desc>
 
           <rect
             x={padding.left}
-            y={getY(TEMPERATURE_LIMITS.max)}
+            y={getY(max)}
             width={plotWidth}
-            height={getY(TEMPERATURE_LIMITS.min) - getY(TEMPERATURE_LIMITS.max)}
+            height={getY(min) - getY(max)}
             fill="#E5F3E8"
-            opacity="0.72"
           />
 
-          {Y_TICKS.map((tick) => {
-            const isLimit = tick === TEMPERATURE_LIMITS.min || tick === TEMPERATURE_LIMITS.max;
+          {[...yTicks, min, max].map((tick) => {
+            const isLimit = tick === min || tick === max;
             return (
               <g key={tick}>
                 <line
@@ -276,27 +294,28 @@ export function TemperatureChart({
                   x2={chartWidth - padding.right}
                   y1={getY(tick)}
                   y2={getY(tick)}
-                  stroke={isLimit ? "#9CC7A8" : "#E5ECE7"}
+                  stroke={isLimit ? "#5A8F75" : "#E5ECE7"}
                   strokeWidth="1"
                   strokeDasharray={isLimit ? "4 4" : undefined}
                 />
-                <text
-                  x={padding.left - 8}
-                  y={getY(tick) + 4}
-                  textAnchor="end"
-                  className="chart-label"
-                >
-                  {tick}°C
-                </text>
+                {(!isLimit || max - min > tickSpacing) && (
+                  <text
+                    x={padding.left - 8}
+                    y={getY(tick) + 4}
+                    textAnchor="end"
+                    className="chart-label"
+                  >
+                    {tick}°C
+                  </text>
+                )}
               </g>
             );
           })}
 
-          {gaps.map((gap, index) => {
+          {visibleGaps.map((gap, index) => {
             const x1 = Math.max(padding.left, getX(gap.fromMs));
             const x2 = Math.min(chartWidth - padding.right, getX(gap.toMs));
-            if (x2 < padding.left || x1 > chartWidth - padding.right) return null;
-            const width = Math.max(5, x2 - x1);
+            const width = x2 - x1;
             return (
               <g key={`gap-${index}`}>
                 <rect
@@ -307,19 +326,16 @@ export function TemperatureChart({
                   fill="#DDE2E5"
                   opacity="0.58"
                 />
-                <title>{`No readings received · ${gap.minutes} min interruption`}</title>
+                <title>{`No sensor readings · ${formatDuration(gap.seconds)} between readings`}</title>
               </g>
             );
           })}
 
-          <text
-            x={padding.left + 8}
-            y={getY(TEMPERATURE_LIMITS.max) + 15}
-            textAnchor="start"
-            className="chart-range-label"
-          >
-            {TEMPERATURE_LIMITS.min}°C–{TEMPERATURE_LIMITS.max}°C illustrative limit
-          </text>
+          {getY(min) - getY(max) >= 24 && (
+            <text x={padding.left + 8} y={getY(max) + 15} className="chart-range-label">
+              Within range
+            </text>
+          )}
 
           {pathStrings.map((path, index) => (
             <path
@@ -358,7 +374,12 @@ export function TemperatureChart({
             const isSelected = activeId === record.id;
             const isPeakExcursion = excursionMarkerIds.has(record.id);
             const isAbnormal = record.status !== "within";
-            const showDot = isLatest || isPeakExcursion || isSelected || showIndividualDots;
+            const showDot =
+              isLatest ||
+              isPeakExcursion ||
+              isSelected ||
+              showIndividualDots ||
+              isolatedIds.has(record.id);
             const dot = showDot
               ? getDotStyle({ isLatest, isPeakExcursion, isAbnormal, isSelected, offline })
               : null;
@@ -369,7 +390,7 @@ export function TemperatureChart({
                 className="chart-point"
                 tabIndex={showDot ? 0 : -1}
                 role="button"
-                aria-label={`${formatDateTime(record.timestamp)}, ${record.temperature.toFixed(1)} degrees Celsius, ${TEMPERATURE_STATUS_LABELS[record.status]}`}
+                aria-label={`${formatReadingDateTime(record.timestamp)}, ${record.temperature.toFixed(1)} degrees Celsius, ${TEMPERATURE_STATUS_LABELS[record.status]}`}
                 onMouseEnter={() => setActiveId(record.id)}
                 onFocus={() => setActiveId(record.id)}
                 onClick={() => {
@@ -475,7 +496,7 @@ function ChartTooltip({
           {record.temperature.toFixed(1)}°C · {TEMPERATURE_STATUS_LABELS[record.status]}
         </text>
         <text x={12} y={39} fill="#D1E4DD" fontSize="10.2">
-          {formatDateTime(record.timestamp)}
+          {formatReadingDateTime(record.timestamp)}
         </text>
       </g>
     </g>

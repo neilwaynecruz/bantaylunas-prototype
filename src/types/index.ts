@@ -26,6 +26,7 @@ export interface TemperatureRecord {
   id: string;
   timestamp: string; // ISO-8601 in Philippine Standard Time (+08:00)
   temperature: number;
+  intervalSeconds?: number;
   status: TemperatureStatus;
   source: TemperatureSource;
   note?: string;
@@ -122,7 +123,14 @@ export interface SimulationSettings {
   intervalMs: number;
 }
 
+export interface MonitoringSettings {
+  min: number;
+  max: number;
+  intervalSeconds: number;
+}
+
 export interface AppData {
+  monitoring: MonitoringSettings;
   isAuthenticated: boolean;
   page: PageId;
   deviceOnline: boolean;
@@ -176,6 +184,7 @@ export type AppAction =
     }
   | { type: "APPLY_TEMPERATURE"; temperature: number; mode?: SimulationMode }
   | { type: "RECORD_MANUAL_TEMPERATURE"; temperature: number; note?: string }
+  | { type: "SAVE_MONITORING"; settings: MonitoringSettings }
   | { type: "SIMULATION_TICK" }
   | { type: "SET_SIMULATION_RUNNING"; running: boolean }
   | { type: "SET_SIMULATION_SPEED"; intervalMs: number }

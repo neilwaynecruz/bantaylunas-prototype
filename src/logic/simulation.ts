@@ -2,6 +2,7 @@
 // Exclude this module from production Laravel/ESP32 implementation; real readings
 // come from the ESP32 + DS18B20 hardware over HTTP/Wi-Fi.
 
+import { TEMPERATURE_LIMITS } from "../constants/monitoring";
 import type { InventoryItem, SimulationMode } from "../types";
 import { roundTemperature } from "./temperature";
 
@@ -17,43 +18,22 @@ export function computeNextSimulatedTemperature(
   previousTemperature: number,
   mode: SimulationMode,
   stepSeed: number,
+  limits: { min: number; max: number } = TEMPERATURE_LIMITS,
 ): number {
   const jitter = Math.sin(stepSeed * 1.91) * 0.14 + Math.cos(stepSeed * 0.73) * 0.1;
 
-  // High mode climbs toward 9.3°C by at most 0.65°C per minute, then hovers around it.
-  if (mode === "high") {
-    const target = 9.3;
-    let next: number;
-    if (previousTemperature < 8.6) {
-      next =
-        previousTemperature + Math.min(0.65, target - previousTemperature) + Math.abs(jitter) * 0.5;
-    } else {
-      next = target + jitter * 1.4;
-    }
-    return roundTemperature(clamp(next, 2.5, 10.4));
-  }
-
-  // Low mode mirrors high mode, falling toward 1.3°C.
-  if (mode === "low") {
-    const target = 1.3;
-    let next: number;
-    if (previousTemperature > 1.8) {
-      next =
-        previousTemperature - Math.min(0.65, previousTemperature - target) - Math.abs(jitter) * 0.5;
-    } else {
-      next = target + jitter * 1.2;
-    }
-    return roundTemperature(clamp(next, 0.5, 8.5));
-  }
-
-  // Normal mode drifts smoothly toward a typical 4.5°C–5.6°C refrigeration cycle.
-  const waveTarget = 5.0 + Math.sin(stepSeed * 0.35) * 0.55;
-  const diff = waveTarget - previousTemperature;
-  const maxStep = Math.abs(diff) > 1.0 ? 0.75 : 0.25;
-  const delta = Math.sign(diff) * Math.min(Math.abs(diff), maxStep);
-  const next = previousTemperature + delta + jitter * 0.6;
-
-  return roundTemperature(clamp(next, 2.4, 7.6));
+  const center = (limits.min + limits.max) / 2;
+  const swing = Math.min(0.55, (limits.max - limits.min) / 3);
+  const normalTarget = center + Math.sin(stepSeed * 0.35) * swing;
+  const target = mode === "high" ? limits.max + 1 : mode === "low" ? limits.min - 1 : normalTarget;
+  const maxStep = mode === "normal" ? 0.25 : 0.65;
+  const difference = target - previousTemperature;
+  const next = previousTemperature + clamp(difference, -maxStep, maxStep);
+  const variation =
+    mode === "normal" ? jitter * Math.min(0.3, (limits.max - limits.min) / 4) : jitter * 0.3;
+  return roundTemperature(
+    mode === "normal" ? clamp(next + variation, limits.min, limits.max) : next + variation,
+  );
 }
 
 // Target quantity for a presentation stock scenario.

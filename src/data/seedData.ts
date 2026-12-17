@@ -1,5 +1,6 @@
 import {
   DEFAULT_SIMULATION_INTERVAL_MS,
+  DEFAULT_MONITORING,
   getLiveAnchorEndMs,
   OUTDATED_THRESHOLD_SECONDS,
   STORAGE_UNIT_NAME,
@@ -322,6 +323,7 @@ export function createSeedData(isAuthenticated = false): AppData {
 
   return {
     isAuthenticated,
+    monitoring: { ...DEFAULT_MONITORING },
     page: "dashboard",
     deviceOnline: true,
     currentDemoTime: toPhIso(anchorEndMs),

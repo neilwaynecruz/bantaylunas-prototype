@@ -3363,6 +3363,54 @@ th {
   border-radius: 10px;
   background: var(--ivory);
 }
+.monitoring-settings {
+  gap: 0;
+}
+.monitoring-settings__intro {
+  color: var(--muted);
+  font-size: 0.68rem;
+  line-height: 1.5;
+}
+.monitoring-settings__range {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.monitoring-settings .demo-speed input {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--carbon);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+.monitoring-settings .demo-speed input:focus-visible {
+  outline: 2px solid var(--eucalyptus);
+  outline-offset: 2px;
+}
+.monitoring-settings__error,
+.monitoring-settings__success {
+  margin-top: 10px;
+  font-size: 0.68rem;
+  font-weight: 650;
+}
+.monitoring-settings__error {
+  color: var(--critical);
+}
+.monitoring-settings__success {
+  color: var(--forest);
+}
+.monitoring-settings .demo-options {
+  margin-top: 14px;
+}
+.monitoring-settings .monitoring-settings__confirm {
+  justify-content: center;
+}
+
 .demo-subcard__head {
   display: flex;
   align-items: center;

@@ -14,7 +14,7 @@ import { ManualReadingModal } from "../components/ManualReadingModal";
 import { StatusBadge } from "../components/StatusBadge";
 import { StorageMonitor } from "../components/StorageMonitor";
 import { TemperatureChart } from "../components/TemperatureChart";
-import { STORAGE_UNIT_NAME, TEMPERATURE_LIMITS } from "../constants/monitoring";
+import { STORAGE_UNIT_NAME, MISSED_READING_LIMIT } from "../constants/monitoring";
 import { getActiveAlerts, getAlertPriority, getAlertSeverity } from "../logic/alerts";
 import {
   getInventorySummary,
@@ -101,7 +101,11 @@ export function DashboardPage() {
   );
 
   const latestSensor = getLatestSensorReading(data.temperatures);
-  const isOutdated = isReadingOutdated(latestSensor?.timestamp, data.currentDemoTime);
+  const isOutdated = isReadingOutdated(
+    latestSensor?.timestamp,
+    data.currentDemoTime,
+    data.monitoring.intervalSeconds * MISSED_READING_LIMIT,
+  );
   const isTemperatureUnavailable = !data.deviceOnline || isOutdated;
 
   const temperatureShortcutSubtitle = getTemperatureShortcutSubtitle(
@@ -344,11 +348,16 @@ export function DashboardPage() {
           </div>
         </div>
 
-        <TemperatureChart records={periodRecords} offline={isTemperatureUnavailable} compact />
+        <TemperatureChart
+          limits={data.monitoring}
+          records={periodRecords}
+          offline={isTemperatureUnavailable}
+          compact
+        />
         <p className="range-note">
           Summary values use valid readings only and exclude periods with no readings received. The{" "}
-          {TEMPERATURE_LIMITS.min}°C–{TEMPERATURE_LIMITS.max}°C band is an illustrative prototype
-          limit, not a universal storage rule for all medical products.
+          {data.monitoring.min}°C–{data.monitoring.max}°C band is an illustrative prototype limit,
+          not a universal storage rule for all medical products.
         </p>
       </section>
 

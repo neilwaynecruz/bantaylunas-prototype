@@ -10,6 +10,7 @@ import {
   getLatestSensorReading,
   getTemperatureStatus,
   isReadingOutdated,
+  isValidMonitoringSettings,
   isTemperatureInputInRange,
   type CustomDateRange,
 } from "./temperature";
@@ -30,6 +31,29 @@ function makeReading(
 }
 
 describe("temperature monitoring logic", () => {
+  it("validates configurable limits and reading intervals", () => {
+    expect(isValidMonitoringSettings({ min: -2, max: 6, intervalSeconds: 300 })).toBe(true);
+    expect(isValidMonitoringSettings({ min: 6, max: 6, intervalSeconds: 300 })).toBe(false);
+    expect(isValidMonitoringSettings({ min: 2, max: 8, intervalSeconds: 0 })).toBe(false);
+    expect(isReadingOutdated("2026-01-01T00:00:00Z", "2026-01-01T00:10:00Z", 900)).toBe(false);
+    expect(isReadingOutdated("2026-01-01T00:00:00Z", "2026-01-01T00:15:00Z", 900)).toBe(true);
+  });
+
+  it("uses the new cadence after a settings change and keeps manual readings from hiding an outage", () => {
+    const first = makeReading("1", "2026-01-01T00:00:00Z", 5);
+    const next = { ...makeReading("2", "2026-01-01T00:05:00Z", 5), intervalSeconds: 300 };
+    const manual = makeReading("3", "2026-01-01T00:15:00Z", 5, "Manual reading");
+    const recovery = { ...makeReading("4", "2026-01-01T00:20:00Z", 5), intervalSeconds: 300 };
+
+    const series = buildChartSeries([first, next, manual, recovery], 100);
+    expect(series.gaps.map((gap) => gap.seconds)).toEqual([900]);
+    expect(series.segments.map((segment) => segment.map((reading) => reading.id))).toEqual([
+      ["1", "2"],
+      ["3"],
+      ["4"],
+    ]);
+  });
+
   it("classifies temperatures against the 2°C–8°C demonstration limits", () => {
     expect(getTemperatureStatus(1.9)).toBe("below");
     expect(getTemperatureStatus(2.0)).toBe("within");
@@ -91,7 +115,7 @@ describe("temperature monitoring logic", () => {
 
     const gaps = detectConnectivityGaps(records);
     expect(gaps).toHaveLength(1);
-    expect(gaps[0].minutes).toBe(20);
+    expect(gaps[0].seconds).toBe(1200);
   });
 
   it("computes min, max, average, and separate out-of-range events accurately", () => {
@@ -147,5 +171,16 @@ describe("temperature monitoring logic", () => {
     expect(series.gaps).toHaveLength(1);
     expect(series.excursionMarkerIds.has("t-3")).toBe(true);
     expect(series.excursionMarkerIds.has("t-2")).toBe(false);
+  });
+
+  it("keeps separate excursions visible even when they fall in the same chart sampling bucket", () => {
+    const records = [5, 9, 5, 10, 5, 1, 5].map((value, index) =>
+      makeReading(String(index), `2026-12-03T10:0${index}:00+08:00`, value),
+    );
+    const chart = buildChartSeries(records, 4);
+    expect([...chart.excursionMarkerIds]).toEqual(["1", "3", "5"]);
+    expect(chart.plotted.map((reading) => reading.id)).toEqual(
+      expect.arrayContaining(["1", "3", "5"]),
+    );
   });
 });

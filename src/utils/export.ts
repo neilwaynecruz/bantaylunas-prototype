@@ -1,7 +1,7 @@
 import { getStockStatus, STOCK_STATUS_LABELS } from "../logic/inventory";
 import { TEMPERATURE_STATUS_LABELS } from "../logic/temperature";
 import type { InventoryItem, TemperatureRecord } from "../types";
-import { formatDateTime } from "./formatters";
+import { formatDateTime, formatReadingDateTime } from "./formatters";
 
 // Guard text cells against accidental spreadsheet formula execution while keeping normal numbers intact.
 export function escapeCsvCell(value: string | number): string {
@@ -19,7 +19,7 @@ export function escapeCsvCell(value: string | number): string {
 export function buildTemperatureCsv(records: TemperatureRecord[]): string {
   const headers = ["Date & Time (PHT)", "Temperature (°C)", "Status", "Source", "Notes"];
   const rows = records.map((record) => [
-    formatDateTime(record.timestamp),
+    formatReadingDateTime(record.timestamp),
     record.temperature.toFixed(1),
     TEMPERATURE_STATUS_LABELS[record.status],
     record.source,

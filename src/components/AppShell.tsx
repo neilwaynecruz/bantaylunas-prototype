@@ -17,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { APP_VERSION, DEMO_ACCOUNT } from "../constants/monitoring";
+import { APP_VERSION, DEMO_ACCOUNT, MISSED_READING_LIMIT } from "../constants/monitoring";
 import { getActiveAlerts } from "../logic/alerts";
 import { getElapsedSeconds, getLatestSensorReading, isReadingOutdated } from "../logic/temperature";
 import { useAppState } from "../state/AppState";
@@ -102,7 +102,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const elapsedSeconds = latestSensor
     ? getElapsedSeconds(latestSensor.timestamp, data.currentDemoTime)
     : 0;
-  const isOutdated = isReadingOutdated(latestSensor?.timestamp, data.currentDemoTime);
+  const isOutdated = isReadingOutdated(
+    latestSensor?.timestamp,
+    data.currentDemoTime,
+    data.monitoring.intervalSeconds * MISSED_READING_LIMIT,
+  );
   const isOnlineAndCurrent = data.deviceOnline && !isOutdated;
   const deviceLabel = isOnlineAndCurrent ? "Simulated sensor online" : "Simulated sensor offline";
   const deviceSubtitle = getDeviceSubtitle(

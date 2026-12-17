@@ -19,12 +19,14 @@ import {
 } from "lucide-react";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import {
+  DEFAULT_MONITORING,
   INVENTORY_CATEGORIES,
   INVENTORY_UNITS,
   MANUAL_TEMPERATURE_BOUNDS,
-  OUTDATED_THRESHOLD_SECONDS,
+  READING_INTERVAL_BOUNDS,
   SCENARIO_TARGET_CODE,
   SIMULATION_INTERVAL_OPTIONS_MS,
+  MISSED_READING_LIMIT,
 } from "../constants/monitoring";
 import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
 import {
@@ -43,7 +45,7 @@ import {
   validateQuantityUpdate,
   type QuantityUpdateMode,
 } from "../logic/inventory";
-import { getScenarioStockQuantity, NORMAL_DEMO_TEMPERATURE } from "../logic/simulation";
+import { getScenarioStockQuantity } from "../logic/simulation";
 import {
   getElapsedSeconds,
   getLatestSensorReading,
@@ -51,6 +53,7 @@ import {
   getTemperatureStatusTone,
   isReadingOutdated,
   isTemperatureInputInRange,
+  isValidMonitoringSettings,
   roundTemperature,
   TEMPERATURE_STATUS_LABELS,
 } from "../logic/temperature";
@@ -72,32 +75,6 @@ const SIMULATION_MODE_FOR_STATUS: Record<TemperatureStatus, SimulationMode> = {
   within: "normal",
 };
 
-const TEMPERATURE_PRESETS: Array<{
-  label: string;
-  temperature: number;
-  mode: SimulationMode;
-  message: string;
-}> = [
-  {
-    label: "High",
-    temperature: 9.2,
-    mode: "high",
-    message: "Applied high temperature (9.2°C) — alert active.",
-  },
-  {
-    label: "Low",
-    temperature: 1.4,
-    mode: "low",
-    message: "Applied low temperature (1.4°C) — alert active.",
-  },
-  {
-    label: "Recovery",
-    temperature: 5.1,
-    mode: "normal",
-    message: "Temperature returned to 5.1°C — issue resolved.",
-  },
-];
-
 const ADJUST_MODE_OPTIONS: Array<{ mode: QuantityUpdateMode; label: string }> = [
   { mode: "add", label: "Add" },
   { mode: "reduce", label: "Reduce" },
@@ -116,6 +93,11 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
   const panelRef = useRef<HTMLElement>(null);
   useDialogFocusTrap(panelRef, onClose);
 
+  const [minInput, setMinInput] = useState(String(data.monitoring.min));
+  const [maxInput, setMaxInput] = useState(String(data.monitoring.max));
+  const [intervalInput, setIntervalInput] = useState(String(data.monitoring.intervalSeconds));
+  const [settingsError, setSettingsError] = useState("");
+  const [settingsSaved, setSettingsSaved] = useState(false);
   const [hasStartedOnce, setHasStartedOnce] = useState(data.simulation.running);
   const [confirmReset, setConfirmReset] = useState(false);
 
@@ -162,12 +144,22 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
   const elapsedSeconds = latestSensor
     ? getElapsedSeconds(latestSensor.timestamp, data.currentDemoTime)
     : 0;
-  const isOutdated = isReadingOutdated(latestSensor?.timestamp, data.currentDemoTime);
+  const isOutdated = isReadingOutdated(
+    latestSensor?.timestamp,
+    data.currentDemoTime,
+    data.monitoring.intervalSeconds * MISSED_READING_LIMIT,
+  );
 
   // Custom temperature preview
   const parsedCustomTemp = customTempInput.trim() === "" ? Number.NaN : Number(customTempInput);
   const isCustomTempValid = isTemperatureInputInRange(parsedCustomTemp);
-  const customTempStatus = isCustomTempValid ? getTemperatureStatus(parsedCustomTemp) : null;
+  const customTempStatus = isCustomTempValid
+    ? getTemperatureStatus(
+        roundTemperature(parsedCustomTemp),
+        data.monitoring.min,
+        data.monitoring.max,
+      )
+    : null;
 
   const parsedAdjust = parseQuantityInput(adjustAmount);
   const previewQuantity = selectedItem
@@ -221,7 +213,7 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
 
     setCustomTempError(null);
     const rounded = roundTemperature(parsedCustomTemp);
-    const status = getTemperatureStatus(rounded);
+    const status = getTemperatureStatus(rounded, data.monitoring.min, data.monitoring.max);
 
     applyTemperature(
       rounded,
@@ -230,14 +222,21 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
     );
   };
 
+  const normalTemperature = roundTemperature((data.monitoring.min + data.monitoring.max) / 2);
+  const temperaturePresets: Array<{ label: string; temperature: number; mode: SimulationMode }> = [
+    { label: "High", temperature: roundTemperature(data.monitoring.max + 1), mode: "high" },
+    { label: "Low", temperature: roundTemperature(data.monitoring.min - 1), mode: "low" },
+    { label: "Recovery", temperature: normalTemperature, mode: "normal" },
+  ];
+
   const handleApplyNormalTemperature = () => {
     if (data.deviceOnline) {
-      dispatch({ type: "APPLY_TEMPERATURE", temperature: NORMAL_DEMO_TEMPERATURE, mode: "normal" });
+      dispatch({ type: "APPLY_TEMPERATURE", temperature: normalTemperature, mode: "normal" });
     } else {
       // Reconnecting already records a normal reading.
       dispatch({ type: "SET_CONNECTION", online: true });
     }
-    notify(`Applied normal temperature (${NORMAL_DEMO_TEMPERATURE}°C).`);
+    notify(`Applied normal temperature (${normalTemperature}°C).`);
   };
 
   const handleSupplySearchChange = (nextQuery: string) => {
@@ -354,6 +353,11 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
 
   const handleReset = () => {
     dispatch({ type: "RESET" });
+    setMinInput(String(DEFAULT_MONITORING.min));
+    setMaxInput(String(DEFAULT_MONITORING.max));
+    setIntervalInput(String(DEFAULT_MONITORING.intervalSeconds));
+    setSettingsError("");
+    setSettingsSaved(false);
     setHasStartedOnce(false);
     setConfirmReset(false);
     setSupplySearch("");
@@ -408,6 +412,116 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
           </p>
         </div>
 
+        <div className="demo-group">
+          <h3>
+            <Thermometer /> Monitoring settings
+          </h3>
+          <form
+            className="demo-subcard monitoring-settings"
+            onChange={() => {
+              setSettingsError("");
+              setSettingsSaved(false);
+            }}
+            onSubmit={(event) => {
+              event.preventDefault();
+              const settings = {
+                min: Number(minInput),
+                max: Number(maxInput),
+                intervalSeconds: Number(intervalInput),
+              };
+              if (
+                !minInput.trim() ||
+                !maxInput.trim() ||
+                !intervalInput.trim() ||
+                !isValidMonitoringSettings(settings)
+              ) {
+                setSettingsError(
+                  "Enter a minimum below the maximum, between -10°C and 40°C, and an interval from 10 to 3600 seconds.",
+                );
+                return;
+              }
+              dispatch({ type: "SAVE_MONITORING", settings });
+              setSettingsError("");
+              setSettingsSaved(true);
+              notify("Monitoring settings saved.");
+            }}
+          >
+            <p className="monitoring-settings__intro">
+              Set the temperature range and how often the simulated sensor takes a reading.
+            </p>
+            <div className="monitoring-settings__range">
+              <div className="demo-speed">
+                <label htmlFor="monitor-min">Minimum temperature (°C)</label>
+                <input
+                  id="monitor-min"
+                  type="number"
+                  step="0.1"
+                  min={MANUAL_TEMPERATURE_BOUNDS.min}
+                  max={MANUAL_TEMPERATURE_BOUNDS.max}
+                  required
+                  value={minInput}
+                  onChange={(event) => {
+                    setMinInput(event.target.value);
+                  }}
+                />
+              </div>
+              <div className="demo-speed">
+                <label htmlFor="monitor-max">Maximum temperature (°C)</label>
+                <input
+                  id="monitor-max"
+                  type="number"
+                  step="0.1"
+                  min={MANUAL_TEMPERATURE_BOUNDS.min}
+                  max={MANUAL_TEMPERATURE_BOUNDS.max}
+                  required
+                  value={maxInput}
+                  onChange={(event) => {
+                    setMaxInput(event.target.value);
+                  }}
+                />
+              </div>
+            </div>
+            <small className="monitoring-settings__hint">
+              Enter a range between -10°C and 40°C.
+            </small>
+            <div className="demo-speed">
+              <label htmlFor="monitor-interval">Reading interval (seconds)</label>
+              <input
+                id="monitor-interval"
+                type="number"
+                min={READING_INTERVAL_BOUNDS.min}
+                max={READING_INTERVAL_BOUNDS.max}
+                step="1"
+                required
+                value={intervalInput}
+                onChange={(event) => {
+                  setIntervalInput(event.target.value);
+                }}
+              />
+            </div>
+            <small>
+              Choose 10–3,600 seconds. The sensor reading becomes outdated after three intervals
+              without an update.
+            </small>
+            <small>Saving reclassifies past readings using this temperature range.</small>
+            {settingsError && (
+              <p className="monitoring-settings__error" role="alert">
+                {settingsError}
+              </p>
+            )}
+            {settingsSaved && (
+              <p className="monitoring-settings__success" role="status">
+                Monitoring settings saved.
+              </p>
+            )}
+            <div className="demo-options">
+              <button className="demo-btn--accent monitoring-settings__confirm" type="submit">
+                Confirm and save settings
+              </button>
+            </div>
+          </form>
+        </div>
+
         {/* Live simulation engine */}
         <div className="demo-group">
           <h3>
@@ -442,10 +556,10 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
               type="button"
               onClick={() => {
                 dispatch({ type: "SIMULATION_TICK" });
-                notify("Simulated time advanced by 1 minute.", "info");
+                notify("Simulated time advanced by one reading interval.", "info");
               }}
             >
-              <StepForward /> Advance +1 min
+              <StepForward /> Advance one reading
             </button>
           </div>
 
@@ -460,11 +574,13 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
             >
               {SIMULATION_INTERVAL_OPTIONS_MS.map((intervalMs) => (
                 <option key={intervalMs} value={intervalMs}>
-                  1 simulated min every {(intervalMs / 1000).toFixed(1)}s
+                  One reading every {(intervalMs / 1000).toFixed(1)}s
                 </option>
               ))}
             </select>
-            <small>Actual sensor interval is 60 seconds; faster speed is for demos.</small>
+            <small>
+              Each reading advances simulated time by {data.monitoring.intervalSeconds} seconds.
+            </small>
           </div>
         </div>
 
@@ -475,14 +591,20 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
           </h3>
           <div className="demo-options demo-options--split">
             <button type="button" onClick={handleApplyNormalTemperature}>
-              Normal · {NORMAL_DEMO_TEMPERATURE}°C
+              Normal · {normalTemperature}°C
             </button>
-            {TEMPERATURE_PRESETS.map((preset) => (
+            {temperaturePresets.map((preset) => (
               <button
                 key={preset.label}
                 type="button"
                 disabled={!data.deviceOnline}
-                onClick={() => applyTemperature(preset.temperature, preset.mode, preset.message)}
+                onClick={() =>
+                  applyTemperature(
+                    preset.temperature,
+                    preset.mode,
+                    `Recorded ${preset.temperature.toFixed(1)}°C.`,
+                  )
+                }
               >
                 {preset.label} · {preset.temperature}°C
               </button>
@@ -686,7 +808,7 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
               onClick={() => {
                 dispatch({ type: "SET_CONNECTION", online: false, jumpToOutdated: false });
                 notify(
-                  "Device disconnected. Advance time past 3 minutes to mark reading outdated.",
+                  "Device disconnected. Advance time by three reading intervals to mark the reading outdated.",
                   "info",
                 );
               }}
@@ -698,7 +820,7 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
               disabled={!data.deviceOnline}
               onClick={() => {
                 dispatch({ type: "SET_CONNECTION", online: false, jumpToOutdated: true });
-                notify("Device disconnected — reading is now outdated (>3 min).", "info");
+                notify("Device disconnected — reading is now outdated.", "info");
               }}
             >
               Disconnect &amp; mark outdated
@@ -708,14 +830,14 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
                 type="button"
                 className="demo-btn--accent"
                 onClick={() => {
-                  dispatch({ type: "ADVANCE_TIME", seconds: OUTDATED_THRESHOLD_SECONDS + 30 });
-                  notify(
-                    "Simulated time advanced past 3 minutes — reading marked outdated.",
-                    "info",
-                  );
+                  dispatch({
+                    type: "ADVANCE_TIME",
+                    seconds: data.monitoring.intervalSeconds * MISSED_READING_LIMIT + 30,
+                  });
+                  notify("Simulated time advanced — reading marked outdated.", "info");
                 }}
               >
-                <Clock3 /> Advance +3 min 30s (trigger outdated)
+                <Clock3 /> Advance time (trigger outdated)
               </button>
             )}
             <button

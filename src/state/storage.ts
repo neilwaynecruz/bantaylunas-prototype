@@ -4,14 +4,21 @@
 
 import {
   DEFAULT_SIMULATION_INTERVAL_MS,
+  DEFAULT_MONITORING,
   DEMO_STORAGE_KEY,
   INVENTORY_CATEGORIES,
   SIMULATION_INTERVAL_OPTIONS_MS,
   STALE_DEMO_SESSION_MS,
 } from "../constants/monitoring";
 import { createDefaultFilters, createSeedData } from "../data/seedData";
+import { syncAlerts } from "../logic/alerts";
 import { isValidQuantity } from "../logic/inventory";
-import { getTemperatureStatus, isValidTemperature } from "../logic/temperature";
+import {
+  getTemperatureStatus,
+  isValidMonitoringSettings,
+  isValidReadingInterval,
+  isValidTemperature,
+} from "../logic/temperature";
 import type {
   AppData,
   InventoryItem,
@@ -25,11 +32,13 @@ type CompactTemperatureTuple = [
   timestamp: string,
   temperature: number,
   sourceFlag: 0 | 1,
-  note?: string,
+  note?: string | null,
+  intervalSeconds?: number | null,
 ];
 
 type PersistedDemoState = Omit<AppData, "temperatures"> & {
   temperatures: CompactTemperatureTuple[];
+  savedAt: number;
 };
 
 const PAGE_IDS: readonly PageId[] = ["dashboard", "temperature", "inventory", "alerts"];
@@ -45,7 +54,8 @@ function isValidTemperatureTuple(tuple: unknown): tuple is CompactTemperatureTup
     typeof tuple[0] === "string" &&
     Number.isFinite(Date.parse(tuple[0])) &&
     typeof tuple[1] === "number" &&
-    isValidTemperature(tuple[1])
+    isValidTemperature(tuple[1]) &&
+    (tuple[2] === 0 || tuple[2] === 1)
   );
 }
 
@@ -92,22 +102,25 @@ function restoreSimulation(saved: Partial<SimulationSettings> | undefined): Simu
   };
 }
 
-function toTemperatureRecord(tuple: CompactTemperatureTuple, index: number): TemperatureRecord {
+function toTemperatureRecord(
+  tuple: CompactTemperatureTuple,
+  index: number,
+  monitoring: AppData["monitoring"],
+): TemperatureRecord {
+  const [timestamp, temperature, sourceFlag, note, intervalSeconds] = tuple;
   return {
     id: `temp-${index + 1}`,
-    timestamp: tuple[0],
-    temperature: tuple[1],
-    status: getTemperatureStatus(tuple[1]),
-    source: tuple[2] === 1 ? "Manual reading" : "Simulated sensor",
-    ...(tuple[3] ? { note: tuple[3] } : {}),
+    timestamp,
+    temperature,
+    ...(sourceFlag === 0 && isValidReadingInterval(intervalSeconds) ? { intervalSeconds } : {}),
+    status: getTemperatureStatus(temperature, monitoring.min, monitoring.max),
+    source: sourceFlag === 1 ? "Manual reading" : "Simulated sensor",
+    ...(typeof note === "string" && note ? { note } : {}),
   };
 }
 
-function isStaleDemoTime(savedTime: string): boolean {
-  const savedTimeMs = Date.parse(savedTime);
-  return (
-    !Number.isFinite(savedTimeMs) || Math.abs(Date.now() - savedTimeMs) > STALE_DEMO_SESSION_MS
-  );
+function isStaleDemoTime(savedTimeMs: number): boolean {
+  return !Number.isFinite(savedTimeMs) || Date.now() - savedTimeMs > STALE_DEMO_SESSION_MS;
 }
 
 export function loadPersistedDemoState(): AppData {
@@ -130,18 +143,30 @@ export function loadPersistedDemoState(): AppData {
     const page = isOneOf(parsed.page, PAGE_IDS) ? parsed.page : "dashboard";
     const preferences = { sidebarCollapsed: Boolean(parsed.preferences?.sidebarCollapsed) };
 
-    // Timelines older than 12 hours are replaced so the demo dates stay current. Only the
-    // sign-in state, open page, and sidebar preference carry over.
+    const monitoring =
+      parsed.monitoring && isValidMonitoringSettings(parsed.monitoring)
+        ? parsed.monitoring
+        : { ...DEFAULT_MONITORING };
+
+    // Session age follows real time, even when the demo clock has advanced by days.
     const currentDemoTime = parsed.currentDemoTime ?? "";
-    if (isStaleDemoTime(currentDemoTime)) {
-      return { ...createSeedData(isAuthenticated), page, preferences };
+    if (
+      !Number.isFinite(Date.parse(currentDemoTime)) ||
+      isStaleDemoTime(parsed.savedAt ?? Date.parse(currentDemoTime))
+    ) {
+      const fresh = createSeedData(isAuthenticated);
+      fresh.temperatures = fresh.temperatures.map((record) => ({
+        ...record,
+        status: getTemperatureStatus(record.temperature, monitoring.min, monitoring.max),
+      }));
+      return syncAlerts({ ...fresh, page, preferences, monitoring }, fresh.currentDemoTime);
     }
 
     const temperatures = keepValidEntries(
       parsed.temperatures,
       isValidTemperatureTuple,
       "readings",
-    ).map(toTemperatureRecord);
+    ).map((tuple, index) => toTemperatureRecord(tuple, index, monitoring));
     if (temperatures.length === 0) return createSeedData(isAuthenticated);
 
     const inventory = keepValidEntries(parsed.inventory, isValidInventoryItem, "supply records");
@@ -149,6 +174,7 @@ export function loadPersistedDemoState(): AppData {
 
     return {
       isAuthenticated,
+      monitoring,
       page,
       deviceOnline: parsed.deviceOnline ?? true,
       currentDemoTime,
@@ -176,12 +202,21 @@ export function savePersistedDemoState(data: AppData): void {
   try {
     const payload: PersistedDemoState = {
       ...data,
+      savedAt: Date.now(),
       temperatures: data.temperatures.map((record) => {
         const sourceFlag: 0 | 1 = record.source === "Manual reading" ? 1 : 0;
-        if (record.note) {
-          return [record.timestamp, record.temperature, sourceFlag, record.note];
+        if (record.intervalSeconds === undefined) {
+          return record.note
+            ? [record.timestamp, record.temperature, sourceFlag, record.note]
+            : [record.timestamp, record.temperature, sourceFlag];
         }
-        return [record.timestamp, record.temperature, sourceFlag];
+        return [
+          record.timestamp,
+          record.temperature,
+          sourceFlag,
+          record.note,
+          record.intervalSeconds,
+        ];
       }),
     };
     localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(payload));

@@ -42,6 +42,32 @@ describe("demo data persistence", () => {
     expect(loaded.inventory).toEqual(data.inventory);
   });
 
+  it("preserves monitoring settings and classifies saved readings with the selected limits", () => {
+    stubLocalStorage();
+    const data = createSeedData(true);
+    data.monitoring = { min: 4, max: 6, intervalSeconds: 300 };
+    data.temperatures.push({
+      id: "last",
+      timestamp: data.currentDemoTime,
+      temperature: 7,
+      status: "within",
+      source: "Simulated sensor",
+      intervalSeconds: 300,
+    });
+    savePersistedDemoState(data);
+    const loaded = loadPersistedDemoState();
+    expect(loaded.monitoring).toEqual(data.monitoring);
+    expect(loaded.temperatures.at(-1)).toMatchObject({ status: "above", intervalSeconds: 300 });
+  });
+
+  it("keeps a recently saved timeline even if the simulation advanced more than 12 hours", () => {
+    stubLocalStorage();
+    const data = createSeedData(true);
+    data.currentDemoTime = new Date(Date.now() + 24 * 3600_000).toISOString();
+    savePersistedDemoState(data);
+    expect(loadPersistedDemoState().currentDemoTime).toBe(data.currentDemoTime);
+  });
+
   it("skips damaged temperature entries instead of loading them as readings", () => {
     const store = stubLocalStorage();
     savePersistedDemoState(createSeedData(true));

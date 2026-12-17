@@ -1,5 +1,8 @@
 import {
   MANUAL_TEMPERATURE_BOUNDS,
+  MISSED_READING_LIMIT,
+  READING_INTERVAL_BOUNDS,
+  SENSOR_INTERVAL_SECONDS,
   OUTDATED_THRESHOLD_SECONDS,
   TEMPERATURE_LIMITS,
 } from "../constants/monitoring";
@@ -7,6 +10,7 @@ import type {
   BadgeTone,
   DateRangePreset,
   TemperatureRecord,
+  MonitoringSettings,
   TemperatureSource,
   TemperatureStatus,
 } from "../types";
@@ -25,7 +29,7 @@ export interface TemperatureStats {
 export interface ChartGap {
   fromMs: number;
   toMs: number;
-  minutes: number;
+  seconds: number;
 }
 
 export interface ChartSeries {
@@ -77,6 +81,28 @@ export function filterReadingsByRange(
   return records.filter((record) => Date.parse(record.timestamp) >= cutoffMs);
 }
 
+export function isValidMonitoringSettings(settings: MonitoringSettings): boolean {
+  return (
+    Number.isFinite(settings.min) &&
+    Number.isFinite(settings.max) &&
+    settings.min >= MANUAL_TEMPERATURE_BOUNDS.min &&
+    settings.max <= MANUAL_TEMPERATURE_BOUNDS.max &&
+    settings.min < settings.max &&
+    Number.isInteger(settings.min * 10) &&
+    Number.isInteger(settings.max * 10) &&
+    isValidReadingInterval(settings.intervalSeconds)
+  );
+}
+
+export function isValidReadingInterval(seconds: unknown): seconds is number {
+  return (
+    typeof seconds === "number" &&
+    Number.isInteger(seconds) &&
+    seconds >= READING_INTERVAL_BOUNDS.min &&
+    seconds <= READING_INTERVAL_BOUNDS.max
+  );
+}
+
 export function isValidTemperature(value: number): boolean {
   return Number.isFinite(value);
 }
@@ -99,8 +125,8 @@ export function roundTemperature(value: number): number {
 // stops an unexpected NaN from ever being shown as "within range".
 export function getTemperatureStatus(
   temperature: number,
-  minTemperature = TEMPERATURE_LIMITS.min,
-  maxTemperature = TEMPERATURE_LIMITS.max,
+  minTemperature: number = TEMPERATURE_LIMITS.min,
+  maxTemperature: number = TEMPERATURE_LIMITS.max,
 ): TemperatureStatus {
   if (!isValidTemperature(temperature)) return "below";
   if (temperature < minTemperature) return "below";
@@ -114,11 +140,6 @@ export function getElapsedSeconds(fromIso: string, toIso: string): number {
   if (!Number.isFinite(elapsed) || elapsed < 0) return 0;
 
   return elapsed;
-}
-
-// Readings further apart than the outdated threshold mean the sensor stopped reporting.
-function isConnectivityGap(previous: TemperatureRecord, current: TemperatureRecord): boolean {
-  return getElapsedSeconds(previous.timestamp, current.timestamp) > OUTDATED_THRESHOLD_SECONDS;
 }
 
 function findLatestBySource(
@@ -150,25 +171,33 @@ export function getLatestManualReading(
 export function isReadingOutdated(
   lastReadingAt: string | undefined,
   currentTimeIso: string,
+  thresholdSeconds = OUTDATED_THRESHOLD_SECONDS,
 ): boolean {
   if (!lastReadingAt) return true;
 
-  return getElapsedSeconds(lastReadingAt, currentTimeIso) >= OUTDATED_THRESHOLD_SECONDS;
+  return getElapsedSeconds(lastReadingAt, currentTimeIso) >= thresholdSeconds;
 }
 
 export function detectConnectivityGaps(records: TemperatureRecord[]): ChartGap[] {
   const gaps: ChartGap[] = [];
 
-  for (let i = 1; i < records.length; i++) {
-    const previous = records[i - 1];
-    const current = records[i];
-    if (!isConnectivityGap(previous, current)) continue;
+  let previousSensor: TemperatureRecord | undefined;
+  for (const record of records) {
+    if (record.source !== "Simulated sensor") continue;
 
-    gaps.push({
-      fromMs: Date.parse(previous.timestamp),
-      toMs: Date.parse(current.timestamp),
-      minutes: Math.round(getElapsedSeconds(previous.timestamp, current.timestamp) / 60),
-    });
+    if (previousSensor) {
+      // The new sample uses the cadence in effect when it was taken.
+      const interval = record.intervalSeconds ?? SENSOR_INTERVAL_SECONDS;
+      const seconds = getElapsedSeconds(previousSensor.timestamp, record.timestamp);
+      if (seconds >= interval * MISSED_READING_LIMIT) {
+        gaps.push({
+          fromMs: Date.parse(previousSensor.timestamp),
+          toMs: Date.parse(record.timestamp),
+          seconds,
+        });
+      }
+    }
+    previousSensor = record;
   }
 
   return gaps;
@@ -181,8 +210,9 @@ export function computeTemperatureStats(records: TemperatureRecord[]): Temperatu
   let validCount = 0;
   let outOfRangeReadings = 0;
   let outOfRangeEvents = 0;
-  let gapCount = 0;
-  let wasPreviouslyAbnormal = false;
+  const gaps = detectConnectivityGaps(records);
+  let gapIndex = 0;
+  let previousStatus: TemperatureStatus = "within";
 
   for (let i = 0; i < records.length; i++) {
     const record = records[i];
@@ -195,17 +225,16 @@ export function computeTemperatureStats(records: TemperatureRecord[]): Temperatu
 
     // An excursion seen again after a gap counts as a new event, because nothing is
     // known about the storage condition while the sensor was silent.
-    if (i > 0 && isConnectivityGap(records[i - 1], record)) {
-      gapCount++;
-      wasPreviouslyAbnormal = false;
+    if (gaps[gapIndex] && Date.parse(record.timestamp) >= gaps[gapIndex].toMs) {
+      gapIndex++;
+      previousStatus = "within";
     }
 
-    const isAbnormal = record.status !== "within";
-    if (isAbnormal) {
+    if (record.status !== "within") {
       outOfRangeReadings++;
-      if (!wasPreviouslyAbnormal) outOfRangeEvents++;
+      if (previousStatus !== record.status) outOfRangeEvents++;
     }
-    wasPreviouslyAbnormal = isAbnormal;
+    previousStatus = record.status;
   }
 
   if (validCount === 0) {
@@ -216,7 +245,7 @@ export function computeTemperatureStats(records: TemperatureRecord[]): Temperatu
       avg: null,
       outOfRangeReadings: 0,
       outOfRangeEvents: 0,
-      gapCount,
+      gapCount: gaps.length,
     };
   }
 
@@ -227,7 +256,7 @@ export function computeTemperatureStats(records: TemperatureRecord[]): Temperatu
     avg: Number((sum / validCount).toFixed(1)),
     outOfRangeReadings,
     outOfRangeEvents,
-    gapCount,
+    gapCount: gaps.length,
   };
 }
 
@@ -255,13 +284,17 @@ export function buildChartSeries(
 
   // Splitting still happens when status-filtered, so separate excursion clusters
   // are drawn as isolated lines instead of being joined across days.
-  const segments = splitAtGaps(records);
+  const segments = splitAtGaps(records, gaps, options?.isStatusFiltered ?? false);
+  const excursionMarkerIds = pickExcursionPeakIds(segments);
   const sampledSegments =
     records.length <= maxPoints
       ? segments
       : segments.map((segment) => {
           const budget = Math.max(4, Math.round((segment.length / records.length) * maxPoints));
-          return downsampleSegment(segment, budget);
+          const sampled = new Set(downsampleSegment(segment, budget));
+          return segment.filter(
+            (record) => sampled.has(record) || excursionMarkerIds.has(record.id),
+          );
         });
   const plotted = sampledSegments.flat();
 
@@ -269,17 +302,29 @@ export function buildChartSeries(
     segments: sampledSegments,
     plotted,
     gaps,
-    excursionMarkerIds: pickExcursionPeakIds(sampledSegments),
+    excursionMarkerIds,
     wasDownsampled: records.length > plotted.length,
   };
 }
 
-function splitAtGaps(records: TemperatureRecord[]): TemperatureRecord[][] {
+function splitAtGaps(
+  records: TemperatureRecord[],
+  gaps: ChartGap[],
+  isStatusFiltered: boolean,
+): TemperatureRecord[][] {
   const segments: TemperatureRecord[][] = [];
   let currentSegment: TemperatureRecord[] = [records[0]];
+  let gapIndex = 0;
 
   for (let i = 1; i < records.length; i++) {
-    if (isConnectivityGap(records[i - 1], records[i])) {
+    const fromMs = Date.parse(records[i - 1].timestamp);
+    const toMs = Date.parse(records[i].timestamp);
+    while (gaps[gapIndex] && gaps[gapIndex].toMs <= fromMs) gapIndex++;
+
+    const overlapsGap = gaps[gapIndex] && gaps[gapIndex].fromMs < toMs;
+    const interval = records[i].intervalSeconds ?? SENSOR_INTERVAL_SECONDS;
+    const skippedReadings = isStatusFiltered && (toMs - fromMs) / 1000 > interval;
+    if (overlapsGap || skippedReadings) {
       segments.push(currentSegment);
       currentSegment = [records[i]];
     } else {

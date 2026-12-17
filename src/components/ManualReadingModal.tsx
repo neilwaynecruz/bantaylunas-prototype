@@ -1,10 +1,6 @@
 import { ClipboardCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import {
-  MANUAL_TEMPERATURE_BOUNDS,
-  STORAGE_UNIT_NAME,
-  TEMPERATURE_LIMITS,
-} from "../constants/monitoring";
+import { MANUAL_TEMPERATURE_BOUNDS, STORAGE_UNIT_NAME } from "../constants/monitoring";
 import {
   getTemperatureStatus,
   getTemperatureStatusTone,
@@ -13,6 +9,7 @@ import {
   roundTemperature,
   TEMPERATURE_STATUS_LABELS,
 } from "../logic/temperature";
+import { useAppState } from "../state/AppState";
 import { Modal } from "./Modal";
 import { StatusBadge } from "./StatusBadge";
 
@@ -23,7 +20,10 @@ interface ManualReadingModalProps {
 }
 
 export function ManualReadingModal({ deviceOnline, onClose, onConfirm }: ManualReadingModalProps) {
-  const [temperatureInput, setTemperatureInput] = useState("5.0");
+  const { data } = useAppState();
+  const [temperatureInput, setTemperatureInput] = useState(() =>
+    roundTemperature((data.monitoring.min + data.monitoring.max) / 2).toFixed(1),
+  );
   const [note, setNote] = useState("");
   const [hasEdited, setHasEdited] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,7 +31,9 @@ export function ManualReadingModal({ deviceOnline, onClose, onConfirm }: ManualR
   const parsedTemp = temperatureInput.trim() === "" ? Number.NaN : Number(temperatureInput);
   const isWithinInputRange = isTemperatureInputInRange(parsedTemp);
 
-  const previewStatus = isWithinInputRange ? getTemperatureStatus(parsedTemp) : null;
+  const previewStatus = isWithinInputRange
+    ? getTemperatureStatus(roundTemperature(parsedTemp), data.monitoring.min, data.monitoring.max)
+    : null;
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -89,7 +91,7 @@ export function ManualReadingModal({ deviceOnline, onClose, onConfirm }: ManualR
               </span>
             ) : (
               <span className="field-help" id="manual-temp-help">
-                Illustrative safe band: {TEMPERATURE_LIMITS.min}°C–{TEMPERATURE_LIMITS.max}°C.
+                Illustrative safe band: {data.monitoring.min}°C–{data.monitoring.max}°C.
               </span>
             )}
           </div>
@@ -118,7 +120,7 @@ export function ManualReadingModal({ deviceOnline, onClose, onConfirm }: ManualR
               <span>Condition check</span>
               {previewStatus ? (
                 <div className="qty-preview__result">
-                  <strong className="number">{parsedTemp.toFixed(1)}°C</strong>
+                  <strong className="number">{roundTemperature(parsedTemp).toFixed(1)}°C</strong>
                   <StatusBadge tone={getTemperatureStatusTone(previewStatus)}>
                     {TEMPERATURE_STATUS_LABELS[previewStatus]}
                   </StatusBadge>

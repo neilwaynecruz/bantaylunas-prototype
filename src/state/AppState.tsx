@@ -9,11 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import {
-  OUTDATED_THRESHOLD_SECONDS,
-  SENSOR_INTERVAL_SECONDS,
-  SIMULATION_INTERVAL_OPTIONS_MS,
-} from "../constants/monitoring";
+import { SIMULATION_INTERVAL_OPTIONS_MS } from "../constants/monitoring";
 import { createSeedData } from "../data/seedData";
 import { syncAlerts } from "../logic/alerts";
 import { isValidQuantity } from "../logic/inventory";
@@ -22,7 +18,13 @@ import {
   getScenarioStockQuantity,
   NORMAL_DEMO_TEMPERATURE,
 } from "../logic/simulation";
-import { getTemperatureStatus, isValidTemperature, roundTemperature } from "../logic/temperature";
+import {
+  getTemperatureStatus,
+  isTemperatureInputInRange,
+  isValidMonitoringSettings,
+  isValidTemperature,
+  roundTemperature,
+} from "../logic/temperature";
 import type {
   AppAction,
   AppData,
@@ -61,6 +63,7 @@ function createTemperatureRecord(
   count: number,
   timestamp: string,
   temperature: number,
+  monitoring: AppData["monitoring"],
   source: TemperatureSource = "Simulated sensor",
   note?: string,
 ): TemperatureRecord {
@@ -71,7 +74,8 @@ function createTemperatureRecord(
     id: `temp-${count + 1}-${Date.parse(timestamp)}`,
     timestamp,
     temperature: rounded,
-    status: getTemperatureStatus(rounded),
+    ...(source === "Simulated sensor" ? { intervalSeconds: monitoring.intervalSeconds } : {}),
+    status: getTemperatureStatus(rounded, monitoring.min, monitoring.max),
     source,
     ...(trimmedNote ? { note: trimmedNote } : {}),
   };
@@ -118,7 +122,7 @@ function captureSnapshot(data: AppData, label: string): UndoSnapshot {
   };
 }
 
-function appReducer(data: AppData, action: AppAction): AppData {
+export function appReducer(data: AppData, action: AppAction): AppData {
   switch (action.type) {
     case "LOGIN":
       return { ...data, isAuthenticated: true, page: "dashboard" };
@@ -217,11 +221,12 @@ function appReducer(data: AppData, action: AppAction): AppData {
     case "APPLY_TEMPERATURE": {
       if (!data.deviceOnline || !isValidTemperature(action.temperature)) return data;
 
-      const eventTime = addSecondsPh(data.currentDemoTime, SENSOR_INTERVAL_SECONDS);
+      const eventTime = addSecondsPh(data.currentDemoTime, data.monitoring.intervalSeconds);
       const record = createTemperatureRecord(
         data.temperatures.length,
         eventTime,
         action.temperature,
+        data.monitoring,
       );
 
       return syncAlerts(
@@ -236,7 +241,7 @@ function appReducer(data: AppData, action: AppAction): AppData {
     }
 
     case "RECORD_MANUAL_TEMPERATURE": {
-      if (!isValidTemperature(action.temperature)) return data;
+      if (!isTemperatureInputInRange(action.temperature)) return data;
 
       // A manual reading never changes deviceOnline: it backs up the sensor, it does not replace it.
       const eventTime = addSecondsPh(data.currentDemoTime, STAFF_ACTION_SECONDS);
@@ -244,6 +249,7 @@ function appReducer(data: AppData, action: AppAction): AppData {
         data.temperatures.length,
         eventTime,
         action.temperature,
+        data.monitoring,
         "Manual reading",
         action.note,
       );
@@ -258,8 +264,18 @@ function appReducer(data: AppData, action: AppAction): AppData {
       );
     }
 
+    case "SAVE_MONITORING": {
+      if (!isValidMonitoringSettings(action.settings)) return data;
+      const monitoring = { ...action.settings };
+      const temperatures = data.temperatures.map((record) => ({
+        ...record,
+        status: getTemperatureStatus(record.temperature, monitoring.min, monitoring.max),
+      }));
+      return syncAlerts({ ...data, monitoring, temperatures }, data.currentDemoTime);
+    }
+
     case "SIMULATION_TICK": {
-      const nextTime = addSecondsPh(data.currentDemoTime, SENSOR_INTERVAL_SECONDS);
+      const nextTime = addSecondsPh(data.currentDemoTime, data.monitoring.intervalSeconds);
 
       // While disconnected, advance the simulated clock without inventing readings.
       if (!data.deviceOnline) {
@@ -272,8 +288,14 @@ function appReducer(data: AppData, action: AppAction): AppData {
         previousTemperature,
         data.simulation.mode,
         data.temperatures.length + 1,
+        data.monitoring,
       );
-      const record = createTemperatureRecord(data.temperatures.length, nextTime, nextTemperature);
+      const record = createTemperatureRecord(
+        data.temperatures.length,
+        nextTime,
+        nextTemperature,
+        data.monitoring,
+      );
 
       return syncAlerts(
         {
@@ -307,11 +329,12 @@ function appReducer(data: AppData, action: AppAction): AppData {
       if (action.online) {
         if (data.deviceOnline) return data;
 
-        const reconnectTime = addSecondsPh(data.currentDemoTime, SENSOR_INTERVAL_SECONDS);
+        const reconnectTime = addSecondsPh(data.currentDemoTime, data.monitoring.intervalSeconds);
         const record = createTemperatureRecord(
           data.temperatures.length,
           reconnectTime,
-          NORMAL_DEMO_TEMPERATURE,
+          roundTemperature((data.monitoring.min + data.monitoring.max) / 2),
+          data.monitoring,
         );
 
         return syncAlerts(
@@ -332,7 +355,7 @@ function appReducer(data: AppData, action: AppAction): AppData {
       const disconnectedAt = data.currentDemoTime;
       const shouldJumpPastThreshold = action.jumpToOutdated !== false;
       const eventTime = shouldJumpPastThreshold
-        ? addSecondsPh(disconnectedAt, OUTDATED_THRESHOLD_SECONDS + 60)
+        ? addSecondsPh(disconnectedAt, data.monitoring.intervalSeconds * 4)
         : disconnectedAt;
 
       return syncAlerts(
@@ -548,7 +571,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   );
 
   const safeDispatch: React.Dispatch<AppAction> = useCallback((action) => {
-    if (action.type === "RESET" || action.type === "LOGOUT") {
+    if (action.type === "RESET" || action.type === "LOGOUT" || action.type === "SAVE_MONITORING") {
       setUndoSnapshot(null);
       setReturnContext(null);
     }

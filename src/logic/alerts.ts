@@ -1,4 +1,4 @@
-import { STORAGE_UNIT_NAME, TEMPERATURE_LIMITS } from "../constants/monitoring";
+import { STORAGE_UNIT_NAME, MISSED_READING_LIMIT } from "../constants/monitoring";
 import type {
   AlertFamily,
   AlertRecord,
@@ -8,6 +8,7 @@ import type {
   InventoryItem,
   TemperatureRecord,
 } from "../types";
+import { formatElapsed } from "../utils/formatters";
 import { getStockStatus, pluralizeUnit } from "./inventory";
 import { getElapsedSeconds, getLatestSensorReading, isReadingOutdated } from "./temperature";
 
@@ -22,14 +23,12 @@ const TEMPERATURE_ALERT_TEXT = {
     title: "High-temperature warning",
     verb: "reached",
     limitName: "upper limit",
-    limit: TEMPERATURE_LIMITS.max,
   },
   below: {
     type: "temperature-low",
     title: "Low-temperature warning",
     verb: "dropped to",
     limitName: "lower limit",
-    limit: TEMPERATURE_LIMITS.min,
   },
 } as const;
 
@@ -97,10 +96,14 @@ export function buildStockAlertDescriptor(item: InventoryItem): AlertDescriptor 
   };
 }
 
-function buildTemperatureAlertDescriptor(reading: TemperatureRecord): AlertDescriptor | null {
+function buildTemperatureAlertDescriptor(
+  reading: TemperatureRecord,
+  monitoring: AppData["monitoring"],
+): AlertDescriptor | null {
   if (reading.status === "within") return null;
 
   const text = TEMPERATURE_ALERT_TEXT[reading.status];
+  const limit = reading.status === "above" ? monitoring.max : monitoring.min;
   const value = `${reading.temperature.toFixed(1)}°C`;
   const sourceTag = reading.source === "Manual reading" ? " (manual backup reading)" : "";
 
@@ -108,8 +111,8 @@ function buildTemperatureAlertDescriptor(reading: TemperatureRecord): AlertDescr
     key: `${text.type}:storage`,
     type: text.type,
     title: text.title,
-    message: `${STORAGE_UNIT_NAME} ${text.verb} ${value}${sourceTag}, ${reading.status} the set ${text.limitName} of ${text.limit}°C. Check the storage unit.`,
-    related: `${STORAGE_UNIT_NAME} · ${value} · set ${text.limitName} ${text.limit}°C`,
+    message: `${STORAGE_UNIT_NAME} ${text.verb} ${value}${sourceTag}, ${reading.status} the set ${text.limitName} of ${limit}°C. Check the storage unit.`,
+    related: `${STORAGE_UNIT_NAME} · ${value} · set ${text.limitName} ${limit}°C`,
     relatedTarget: STORAGE_UNIT_NAME,
     recordedValue: value,
     guidance: "Check the storage temperature and follow established storage procedures.",
@@ -124,9 +127,9 @@ function buildOutdatedAlertDescriptor(
   let recordedValue = "Unavailable";
 
   if (latestSensor) {
-    const minutesAgo = Math.floor(getElapsedSeconds(latestSensor.timestamp, currentTime) / 60);
+    const age = formatElapsed(getElapsedSeconds(latestSensor.timestamp, currentTime));
     const value = `${latestSensor.temperature.toFixed(1)}°C`;
-    related = `${STORAGE_UNIT_NAME} · last sensor reading ${value} (${minutesAgo} min ago)`;
+    related = `${STORAGE_UNIT_NAME} · last sensor reading ${value} (${age})`;
     recordedValue = `${value} (outdated)`;
   }
 
@@ -135,7 +138,7 @@ function buildOutdatedAlertDescriptor(
     type: "reading-outdated",
     title: "Temperature reading unavailable",
     message:
-      "No new temperature reading has been received within the configured monitoring interval. Use temporary manual backup recording as appropriate.",
+      "The sensor has missed the last three expected reading intervals. Use temporary manual backup recording as appropriate.",
     related,
     relatedTarget: STORAGE_UNIT_NAME,
     recordedValue,
@@ -147,12 +150,16 @@ export function evaluateActiveAlerts(data: AppData): AlertDescriptor[] {
   const expected: AlertDescriptor[] = [];
   const latestReading = data.temperatures[data.temperatures.length - 1];
   const latestSensor = getLatestSensorReading(data.temperatures);
-  const isSensorOutdated = isReadingOutdated(latestSensor?.timestamp, data.currentDemoTime);
+  const isSensorOutdated = isReadingOutdated(
+    latestSensor?.timestamp,
+    data.currentDemoTime,
+    data.monitoring.intervalSeconds * MISSED_READING_LIMIT,
+  );
 
   // The latest reading (sensor or manual) decides temperature warnings even when it is
   // outdated: losing monitoring is not evidence that the temperature returned to normal.
   if (latestReading) {
-    const temperatureAlert = buildTemperatureAlertDescriptor(latestReading);
+    const temperatureAlert = buildTemperatureAlertDescriptor(latestReading, data.monitoring);
     if (temperatureAlert) expected.push(temperatureAlert);
   }
 

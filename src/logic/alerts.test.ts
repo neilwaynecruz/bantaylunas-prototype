@@ -26,6 +26,7 @@ function buildTestState(overrides?: Partial<AppData>): AppData {
 
   return {
     isAuthenticated: true,
+    monitoring: { min: 2, max: 8, intervalSeconds: 60 },
     page: "dashboard",
     deviceOnline: true,
     currentDemoTime: "2026-12-03T10:00:00+08:00",
@@ -43,6 +44,15 @@ function buildTestState(overrides?: Partial<AppData>): AppData {
 }
 
 describe("alert engine and safety rules", () => {
+  it("uses the selected limits and interval for current alerts", () => {
+    const data = buildTestState({ monitoring: { min: 1, max: 4, intervalSeconds: 300 } });
+    data.temperatures[0].status = getTemperatureStatus(5.2, 1, 4);
+    data.currentDemoTime = "2026-12-03T10:05:00+08:00";
+    const alerts = evaluateActiveAlerts(data);
+    expect(alerts.find((alert) => alert.type === "temperature-high")?.message).toContain("4°C");
+    expect(alerts.some((alert) => alert.type === "reading-outdated")).toBe(false);
+  });
+
   it("creates a high-temperature alert and resolves it automatically when returning to 2°C–8°C", () => {
     const highTempState = buildTestState({
       currentDemoTime: "2026-12-03T10:01:00+08:00",
