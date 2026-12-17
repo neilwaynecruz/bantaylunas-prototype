@@ -29,25 +29,19 @@ const MODE_OPTIONS: Array<{ key: QuantityUpdateMode; label: string }> = [
   { key: "set", label: "Set quantity" },
 ];
 
-function getAmountLabel(mode: QuantityUpdateMode, unitPlural: string): string {
-  if (mode === "add") return `Quantity to add (${unitPlural})`;
-  if (mode === "reduce") return `Quantity to reduce (${unitPlural})`;
+const AMOUNT_LABELS: Record<QuantityUpdateMode, string> = {
+  add: "Quantity to add",
+  reduce: "Quantity to reduce",
+  set: "New quantity",
+};
 
-  return `Corrected available quantity (${unitPlural})`;
-}
+const stockNumberFormat = new Intl.NumberFormat("en-PH");
 
-function formatAdjustmentSummary(
-  mode: QuantityUpdateMode,
-  amount: number,
-  currentQuantity: number,
-): string {
-  if (mode === "add") return `+${amount}`;
-  if (mode === "reduce") return `-${amount}`;
-  const diff = amount - currentQuantity;
-  if (diff > 0) return `+${diff} (set to ${amount})`;
-  if (diff < 0) return `${diff} (set to ${amount})`;
-
-  return "No change";
+function formatAdjustment(change: number | null): string {
+  if (change === null) return "—";
+  if (change === 0) return "No change";
+  const sign = change > 0 ? "+" : "−";
+  return sign + stockNumberFormat.format(Math.abs(change));
 }
 
 export function StockQuantityModal({ item, onClose, onConfirm }: StockQuantityModalProps) {
@@ -61,6 +55,7 @@ export function StockQuantityModal({ item, onClose, onConfirm }: StockQuantityMo
   const parsedAmount = parseQuantityInput(amountInput);
   const isValidAmount = isValidQuantity(parsedAmount);
   const resultingQuantity = previewQuantityUpdate(item.quantity, parsedAmount, mode);
+  const change = resultingQuantity === null ? null : resultingQuantity - item.quantity;
   const previewStatus =
     resultingQuantity !== null
       ? getStockStatus({ quantity: resultingQuantity, minimumStock: item.minimumStock })
@@ -91,28 +86,28 @@ export function StockQuantityModal({ item, onClose, onConfirm }: StockQuantityMo
 
   return (
     <Modal
+      className="stock-quantity-modal"
       eyebrow={`Update stock · ${item.code}`}
       title={item.name}
-      description={`Current available stock: ${item.quantity} ${pluralizeUnit(item.quantity, item.unit)} (minimum ${item.minimumStock}).`}
       hasUnsavedChanges={hasEdited && resultingQuantity !== item.quantity}
       onClose={onClose}
     >
       {(requestClose) => (
-        <form className="modal-form" onSubmit={handleSubmit} noValidate>
+        <form className="modal-form stock-quantity-form" onSubmit={handleSubmit} noValidate>
           <div className="field">
-            <label>Adjustment method</label>
-            <div
-              className="segmented segmented--full"
-              role="group"
-              aria-label="Quantity update mode"
-            >
+            <span className="stock-quantity-form__label" id="stock-method">
+              Adjustment method
+            </span>
+            <div className="segmented segmented--full" role="group" aria-labelledby="stock-method">
               {MODE_OPTIONS.map((option) => (
                 <button
                   key={option.key}
                   type="button"
                   className={mode === option.key ? "is-active" : ""}
                   aria-pressed={mode === option.key}
-                  onClick={() => handleModeChange(option.key)}
+                  onClick={() => {
+                    if (mode !== option.key) handleModeChange(option.key);
+                  }}
                 >
                   {option.label}
                 </button>
@@ -120,24 +115,27 @@ export function StockQuantityModal({ item, onClose, onConfirm }: StockQuantityMo
             </div>
           </div>
 
-          <div className="modal-form-grid">
+          <div className="stock-quantity-form__fields">
             <div className="field">
-              <label htmlFor="stock-amount">{getAmountLabel(mode, pluralUnits)}</label>
-              <input
-                id="stock-amount"
-                type="number"
-                inputMode="numeric"
-                min="0"
-                step="1"
-                value={amountInput}
-                onChange={(event) => {
-                  setAmountInput(event.target.value);
-                  setHasEdited(true);
-                  setError(null);
-                }}
-                aria-invalid={Boolean(error)}
-                aria-describedby={error ? "stock-amount-error" : undefined}
-              />
+              <label htmlFor="stock-amount">{AMOUNT_LABELS[mode]}</label>
+              <div className="stock-quantity-form__amount">
+                <input
+                  id="stock-amount"
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                  step="1"
+                  value={amountInput}
+                  onChange={(event) => {
+                    setAmountInput(event.target.value);
+                    setHasEdited(true);
+                    setError(null);
+                  }}
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={error ? "stock-unit stock-amount-error" : "stock-unit"}
+                />
+                <span id="stock-unit">{pluralUnits}</span>
+              </div>
               {error && (
                 <span className="field-error" id="stock-amount-error" role="alert">
                   {error}
@@ -157,7 +155,7 @@ export function StockQuantityModal({ item, onClose, onConfirm }: StockQuantityMo
               >
                 {STOCK_MOVEMENT_REASONS.map((option) => (
                   <option key={option} value={option}>
-                    {option}
+                    {option === "Physical count adjustment" ? "Physical count" : option}
                   </option>
                 ))}
               </select>
@@ -171,7 +169,7 @@ export function StockQuantityModal({ item, onClose, onConfirm }: StockQuantityMo
               type="text"
               maxLength={120}
               value={note}
-              placeholder="e.g., Morning immunization clinic or MHO delivery"
+              placeholder="e.g., Restocked from the health office"
               onChange={(event) => {
                 setNote(event.target.value);
                 setHasEdited(true);
@@ -179,44 +177,50 @@ export function StockQuantityModal({ item, onClose, onConfirm }: StockQuantityMo
             />
           </div>
 
-          <div className="qty-preview qty-preview--three" aria-live="polite">
-            <div>
-              <span>Current</span>
-              <strong className="number">
-                {item.quantity} {pluralizeUnit(item.quantity, item.unit)}
-              </strong>
-            </div>
-            <div>
-              <span>Adjustment</span>
-              <strong className="number">
-                {isValidAmount ? formatAdjustmentSummary(mode, parsedAmount, item.quantity) : "—"}
-              </strong>
-            </div>
-            <div>
-              <span>Resulting stock</span>
-              {resultingQuantity !== null ? (
-                <div className="qty-preview__result">
-                  <strong className="number">
-                    {resultingQuantity} {pluralizeUnit(resultingQuantity, item.unit)}
-                  </strong>
-                  {previewStatus && (
-                    <StatusBadge tone={getStockStatusTone(previewStatus)}>
-                      {STOCK_STATUS_LABELS[previewStatus]}
-                    </StatusBadge>
-                  )}
+          <section className="stock-preview" aria-labelledby="stock-preview-title">
+            <h3 id="stock-preview-title">Stock preview</h3>
+            <div aria-live="polite">
+              <dl className="stock-preview__figures">
+                <div>
+                  <dt>Current</dt>
+                  <dd className="number">{stockNumberFormat.format(item.quantity)}</dd>
                 </div>
-              ) : (
-                <strong className="qty-preview__invalid">Invalid (negative)</strong>
-              )}
+                <div>
+                  <dt>Change</dt>
+                  <dd className="number">{formatAdjustment(change)}</dd>
+                </div>
+                <div>
+                  <dt>New stock</dt>
+                  <dd className="number">
+                    {resultingQuantity === null ? "—" : stockNumberFormat.format(resultingQuantity)}
+                  </dd>
+                </div>
+              </dl>
+              <div className="stock-preview__meta">
+                <span>
+                  Minimum stock: {stockNumberFormat.format(item.minimumStock)}{" "}
+                  {pluralizeUnit(item.minimumStock, item.unit)}
+                </span>
+                {previewStatus && (
+                  <StatusBadge tone={getStockStatusTone(previewStatus)}>
+                    {STOCK_STATUS_LABELS[previewStatus]}
+                  </StatusBadge>
+                )}
+                {resultingQuantity === null && !error && (
+                  <span className="stock-preview__message">
+                    {isValidAmount ? "Reduction exceeds current stock." : "Enter a whole quantity."}
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
+          </section>
 
           <div className="modal-actions">
             <button type="button" className="button button--secondary" onClick={requestClose}>
               Cancel
             </button>
             <button type="submit" className="button button--primary">
-              Confirm quantity update
+              Confirm stock update
             </button>
           </div>
         </form>

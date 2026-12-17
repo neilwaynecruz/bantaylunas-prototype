@@ -316,7 +316,7 @@ function AlertItem({
   };
 
   return (
-    <article className={`alert-item ${isResolved ? "is-resolved" : ""}`}>
+    <article className="alert-item">
       <span className={`alert-item__icon alert-item__icon--${severity}`}>
         <Icon />
       </span>
@@ -327,7 +327,7 @@ function AlertItem({
               <span className="code-pill">{alert.id}</span>
               <h2>{alert.title}</h2>
             </div>
-            <span>
+            <span className="alert-item__meta">
               {alert.relatedTarget} · Detected {formatDateTime(alert.startedAt)} PHT
             </span>
           </div>

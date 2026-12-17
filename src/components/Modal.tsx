@@ -4,6 +4,7 @@ import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
 
 interface ModalProps {
   title: string;
+  className?: string;
   eyebrow?: string;
   description?: string;
   hasUnsavedChanges?: boolean;
@@ -13,6 +14,7 @@ interface ModalProps {
 
 export function Modal({
   title,
+  className,
   eyebrow = "Inventory record",
   description,
   hasUnsavedChanges = false,
@@ -40,7 +42,7 @@ export function Modal({
     >
       <div
         ref={panelRef}
-        className="modal-panel"
+        className={className ? `modal-panel ${className}` : "modal-panel"}
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-title"
