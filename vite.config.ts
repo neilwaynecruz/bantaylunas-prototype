@@ -33,6 +33,8 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       host: process.env.FIGMA_DEV_SERVER_HOST || "0.0.0.0",
+      // VS Code assigns a new subdomain when a forwarding tunnel changes.
+      allowedHosts: [".devtunnels.ms"],
       port: parseInt(process.env.PORT || "8443"),
       strictPort: true,
       // Tool files are separate from application source and must not trigger preview updates.
