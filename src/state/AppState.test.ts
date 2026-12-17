@@ -8,9 +8,11 @@ it("applies confirmed limits and cadence without changing historical sample inte
   const latest = initial.temperatures.at(-1)!;
   initial.temperatures = [{ ...latest, intervalSeconds: 60 }];
 
-  const settings = { min: 1, max: 3, intervalSeconds: 600 };
+  expect(initial.monitoring.intervalSeconds).toBe(60);
+  const settings = { min: 1, max: 3, intervalSeconds: 300 };
   const updated = appReducer(initial, { type: "SAVE_MONITORING", settings });
   expect(updated.temperatures[0]).toMatchObject({ status: "above", intervalSeconds: 60 });
+  expect(updated.simulation.intervalMs).toBe(initial.simulation.intervalMs);
   expect(updated.alerts).toContainEqual(
     expect.objectContaining({
       type: "temperature-high",
@@ -21,8 +23,8 @@ it("applies confirmed limits and cadence without changing historical sample inte
 
   const ticked = appReducer(updated, { type: "SIMULATION_TICK" });
   const next = ticked.temperatures.at(-1)!;
-  expect(getElapsedSeconds(latest.timestamp, next.timestamp)).toBe(600);
-  expect(next).toMatchObject({ status: "within", intervalSeconds: 600 });
+  expect(getElapsedSeconds(latest.timestamp, next.timestamp)).toBe(300);
+  expect(next).toMatchObject({ status: "within", intervalSeconds: 300 });
   expect(detectConnectivityGaps(ticked.temperatures)).toHaveLength(0);
 
   const disconnected = appReducer(ticked, { type: "SET_CONNECTION", online: false });

@@ -65,7 +65,7 @@ import type {
   SimulationMode,
   TemperatureStatus,
 } from "../types";
-import { formatDateTime, formatElapsed } from "../utils/formatters";
+import { formatDateTime, formatElapsed, formatReadingInterval } from "../utils/formatters";
 import { StatusBadge } from "./StatusBadge";
 
 // After a custom value, the live simulation keeps drifting in the same direction.
@@ -500,10 +500,12 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
               />
             </div>
             <small>
-              Choose 10–3,600 seconds. The sensor reading becomes outdated after three intervals
-              without an update.
+              Choose 10–3,600 seconds between future sensor readings. If the sensor misses three
+              intervals, its last reading is marked outdated.
             </small>
-            <small>Saving reclassifies past readings using this temperature range.</small>
+            <small>
+              Past readings keep their timestamps. Their status uses the new temperature limits.
+            </small>
             {settingsError && (
               <p className="monitoring-settings__error" role="alert">
                 {settingsError}
@@ -556,7 +558,10 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
               type="button"
               onClick={() => {
                 dispatch({ type: "SIMULATION_TICK" });
-                notify("Simulated time advanced by one reading interval.", "info");
+                notify(
+                  `Demo clock advanced by ${formatReadingInterval(data.monitoring.intervalSeconds)}.`,
+                  "info",
+                );
               }}
             >
               <StepForward /> Advance one reading
@@ -574,12 +579,13 @@ export function DemoControls({ onClose }: { onClose: () => void }) {
             >
               {SIMULATION_INTERVAL_OPTIONS_MS.map((intervalMs) => (
                 <option key={intervalMs} value={intervalMs}>
-                  One reading every {(intervalMs / 1000).toFixed(1)}s
+                  One step every {intervalMs / 1000} seconds
                 </option>
               ))}
             </select>
             <small>
-              Each reading advances simulated time by {data.monitoring.intervalSeconds} seconds.
+              Playback speed controls how often the demo moves forward in real time. Each step moves
+              the demo clock by {formatReadingInterval(data.monitoring.intervalSeconds)}.
             </small>
           </div>
         </div>

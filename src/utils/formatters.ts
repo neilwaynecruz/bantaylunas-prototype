@@ -97,6 +97,13 @@ export function formatDuration(seconds: number): string {
   return remainingMinutes > 0 ? `${hours} hr ${remainingMinutes} min` : `${hours} hr`;
 }
 
+export function formatReadingInterval(seconds: number): string {
+  const wholeMinutes = seconds % 60 === 0;
+  const amount = wholeMinutes ? seconds / 60 : seconds;
+  const unit = wholeMinutes ? "minute" : "second";
+  return `${amount} ${unit}${amount === 1 ? "" : "s"}`;
+}
+
 // Only correct for timestamps already written in +08:00 form (see toPhIso).
 export function getPhDateKey(iso: string): string {
   return iso.slice(0, 10);

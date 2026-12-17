@@ -31,7 +31,12 @@ import {
 import { useAppState } from "../state/AppState";
 import type { DateRangePreset, TemperatureRecord, TemperatureStatus } from "../types";
 import { buildTemperatureCsv, downloadCsvFile } from "../utils/export";
-import { formatReadingDateTime, getPhDateKey, toPhIso } from "../utils/formatters";
+import {
+  formatReadingDateTime,
+  formatReadingInterval,
+  getPhDateKey,
+  toPhIso,
+} from "../utils/formatters";
 import { paginate } from "../utils/pagination";
 
 function ReadingSource({ record }: { record: TemperatureRecord }) {
@@ -191,14 +196,9 @@ export function TemperatureHistoryPage() {
 
       <header className="page-heading page-heading--action">
         <div>
-          <p className="eyebrow">
-            {STORAGE_UNIT_NAME} · {data.monitoring.intervalSeconds}-second simulated interval
-          </p>
+          <p className="eyebrow">{STORAGE_UNIT_NAME} · Prototype</p>
           <h1>Temperature History</h1>
-          <p>
-            Explore 7 days of chronological simulated sensor readings, connectivity interruptions,
-            and manual backup entries.
-          </p>
+          <p>Review simulated sensor readings, gaps in monitoring, and manual readings.</p>
         </div>
         <div className="page-actions no-print">
           <button
@@ -413,17 +413,21 @@ export function TemperatureHistoryPage() {
               onSelectRecord={(record) => setSelectedRecord(record)}
             />
             <p className="range-note">
-              Hover, tap, or focus any point to view details. Soft gray shading marks periods where
-              no readings were received. The {data.monitoring.min}°C–{data.monitoring.max}°C limit
-              is illustrative for this prototype.
+              Select a point to see the reading. Gray shading shows when the sensor stopped
+              reporting. The green band shows the configured temperature range.
             </p>
           </section>
 
           <section className="surface records-section" aria-labelledby="records-heading">
             <div className="section-heading section-heading--wrap">
               <div>
-                <p className="eyebrow">1-minute simulated log</p>
+                <p className="eyebrow">{activeRangeLabel}</p>
                 <h2 id="records-heading">Recorded readings</h2>
+                <p className="mt-1 text-[0.75rem] text-[var(--muted)]">
+                  Current simulated interval: every{" "}
+                  {formatReadingInterval(data.monitoring.intervalSeconds)}. Older readings may use a
+                  different interval.
+                </p>
               </div>
               <button
                 type="button"
